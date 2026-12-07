@@ -200,7 +200,7 @@ $('#reset3d').addEventListener('click', () => V3 && V3.home());
     try {
       const z = new JSZip();
       for (const f of APP_FILES) { const r = await fetch(f, { cache: 'no-cache' }); if (!r.ok) throw new Error(f); z.file('geoit3d-check/' + f, await r.arrayBuffer()); }
-      z.file('geoit3d-check/LEGGIMI.txt', 'Geo-IT3D Check, versione offline.\nApri index.html con un doppio clic: funziona senza connessione e i file restano sul tuo computer.\nNon è un servizio ufficiale.\n');
+      z.file('geoit3d-check/LEGGIMI.txt', 'Geo-IT3D Check, versione offline.\nApri index.html con un doppio clic: funziona senza connessione e i file restano sul tuo computer.\n');
       await save('geoit3d-check.zip', await z.generateAsync({ type: 'blob' }));
     } catch (err) { console.warn(err); toast('Download non riuscito: riprova.'); }
     b.disabled = false;

@@ -7,8 +7,6 @@ Porta nel browser le regole del notebook [check-GeoIT3D-model](https://github.co
 e aggiunge correzioni automatiche, anteprima 3D, modelli vuoti e ricerca nei codici.
 Tutto gira in locale nel browser: i file non vengono caricati su nessun server.
 
-> Non è un servizio ufficiale ISPRA.
-
 ## Struttura
 
 | File | Contenuto |
