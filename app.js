@@ -44,18 +44,18 @@ const copy = t => navigator.clipboard ? navigator.clipboard.writeText(t).then(()
 /* ---------- caricamento dati di riferimento ---------- */
 // window.GEO_DOMAINS arriva da data/domains.js, così la pagina funziona anche aperta con doppio clic (file://)
 const ready = (window.GEO_DOMAINS ? Promise.resolve(window.GEO_DOMAINS) : Promise.reject(new Error('domains.js mancante')))
-  .then(j => { D = j; initCodes(); return j; })
+  .then(j => { D = j; D.carg = window.GEO_CARG || null; initCodes(); return j; })
   .catch(() => { toast('Non riesco a caricare le codelist: ricarica la pagina.'); });
 
 /* ---------- lettura file ---------- */
-async function readEntries(items) {
+async function readEntries(entries) {
   const out = [];
   const walk = (entry, path) => new Promise(res => {
     if (entry.isFile) entry.file(f => { f.relPath = path + f.name; out.push(f); res(); }, () => res());
     else if (entry.isDirectory) { const r = entry.createReader(), all = []; const next = () => r.readEntries(es => { if (!es.length) Promise.all(all.map(e => walk(e, path + entry.name + '/'))).then(res); else { all.push(...es); next(); } }, () => res()); next(); }
     else res();
   });
-  await Promise.all([...items].map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean).map(e => walk(e, '')));
+  await Promise.all(entries.map(e => walk(e, '')));
   return out;
 }
 const readBytes = (f, on) => new Promise((res, rej) => {
@@ -78,7 +78,7 @@ async function toInput(fileList) {
       const ents = Object.values(z.files).filter(e => !e.dir);
       for (const [i, e] of ents.entries()) {
         prog.set(end + i / ents.length * (80 - end), `Estrazione dallo ZIP: ${i + 1} di ${ents.length} · ${G.base(e.name)}`);
-        out.push({ path: e.name, bytes: await e.async('uint8array') });
+        out.push({ path: e.name, bytes: await e.async('uint8array'), zip: f.name });
       }
     } else { out.push({ path, bytes }); if (!name && path.includes('/')) name = path.split('/')[0]; }
   }
@@ -122,27 +122,77 @@ const redo = input => { prog.show($('#pkgProg')); run(input, state.name, { keep:
 $('#inZip').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
 $('#inDir').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
 $('#demo').addEventListener('click', () => { prog.show($('#drop')); run(window.GeoExample.build(), 'DEMO (esempio con 6 errori voluti)'); });
+// trascinamento: si può rilasciare ovunque nella pagina (altrimenti il browser aprirebbe il file al posto della pagina)
+async function dropped(dt) {
+  // DataTransfer si svuota dopo l'evento: prima si prendono in modo sincrono voci e file
+  const fl = [...(dt.files || [])], dirs = [], files = [];
+  [...(dt.items || [])].forEach(it => {
+    if (it.kind !== 'file') return;
+    const en = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null, f = it.getAsFile();
+    if (en && en.isDirectory) dirs.push(en); else if (f) files.push(f);
+  });
+  if (dirs.length) files.push(...await readEntries(dirs));
+  return files.length ? files : dirs.length ? [] : fl;
+}
 {
-  const d = $('#drop');
-  ['dragenter', 'dragover'].forEach(t => d.addEventListener(t, e => { e.preventDefault(); d.classList.add('over'); }));
-  ['dragleave', 'drop'].forEach(t => d.addEventListener(t, e => { e.preventDefault(); d.classList.remove('over'); }));
-  d.addEventListener('drop', async e => { const it = e.dataTransfer.items; const files = it && it.length && it[0].webkitGetAsEntry ? await readEntries(it) : [...e.dataTransfer.files]; pick(files); });
+  const d = $('#drop'), isFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  let n = 0;
+  document.addEventListener('dragenter', e => { if (!isFiles(e)) return; e.preventDefault(); n++; d.classList.add('over'); });
+  document.addEventListener('dragover', e => { if (!isFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  document.addEventListener('dragleave', e => { if (!isFiles(e)) return; if (--n <= 0) { n = 0; d.classList.remove('over'); } });
+  document.addEventListener('drop', async e => {
+    if (!isFiles(e)) return;
+    e.preventDefault(); n = 0; d.classList.remove('over');
+    if (d.classList.contains('loading')) { toast('Attendi la fine del caricamento in corso.'); return; }
+    let files;
+    try { files = await dropped(e.dataTransfer); } catch (err) { console.error(err); files = []; }
+    if (!files.length) { toast('Non riesco a leggere i file trascinati: usa «Scegli ZIP o file» o «Scegli una cartella».'); return; }
+    pick(files);
+  });
 }
 
 /* ---------- esito ---------- */
-const SEC_SHORT = { file: 'Presente', codifica: 'Codifica', struttura: 'Struttura', numeri: 'Numeri', booleani: 'Vero/falso', id: 'ID', codici: 'Codici', gocad: 'GOCAD', descriptor: 'Metadati' };
+const SEC_SHORT = { file: 'Presente', codifica: 'Codifica', struttura: 'Struttura', numeri: 'Numeri', booleani: 'Vero/falso', id: 'ID', codici: 'Codici', gocad: 'GOCAD', descriptor: 'Metadati', carg: 'Colori', geoit3d: 'Geo-IT3D' };
 const ICON = { ok: '✓', warn: '!', err: '✕' };
+// riferimenti alle linee guida ISPRA ed esempi giusto/sbagliato, mostrati in testa a ogni gruppo di controlli
+const REF = {
+  file: ['§4.1 e §4.3', 'faults.ts, main_fault_attributes.csv', 'Faults.TS, faglie.ts, main_fault_attributes (1).csv'],
+  codifica: ['§3.2', 'CSV UTF-8 senza BOM, fine riga LF', 'CSV salvato da Excel per Windows (BOM, CRLF)'],
+  struttura: ['§3.2, Tabella 12', 'id,code_model,name_fault,…', 'id;code_model;name_fault;… (punto e virgola)'],
+  numeri: ['§3.2', 'mean_dip 45 deg · net_slip 120.0 mm', 'mean_dip 45.5 · net_slip_uom millimetri'],
+  booleani: ['§3.2', 'TRUE, FALSE, ND', 'sì, 1, vero'],
+  id: ['§3.4, Tabella 12', 'FLT_0001_001, SRF_0002_001, UNT_0003_001', 'FLT_1_1, F0001, srf_0001_001'],
+  codici: ['§3.2, Tabelle 1–9', 'FAULT_N, PLI1, M003, SI-CL0100', 'normal fault, Pliocene, m003'],
+  gocad: ['§3.1', 'HEADER { · name:FLT_0001_001 · } · TFACE · VRTX · TRGL', 'ATOM, PATOM, name: FLT_0001_001 (con lo spazio)'],
+  descriptor: ['§4.1.1', '"creation datetime": "2025-06-30T00:00:00", "meta_url": null', '"30/06/2025", "meta_url": ""'],
+  carg: ['§3.2, Tabelle 2 e 5', 'FAULT_N → 100 (rosso) · PLI1 → 18 con color_tone 100', 'FAULT_N → 800 (blu) · color_tone 1'],
+  geoit3d: ['§4.1', 'ZIP con gli 11 file nella radice', 'ZIP con dentro una cartella']
+};
+const OBJ_RE = /\b(?:FLT|SRF|UNT)_\d{4}_\d{3}\b/g;
+let view = 'sec';
 function render() {
-  const { R, F, name } = state, st = R.stats;
+  const { R, F, name } = state, st = R.stats, all = R.sections.flatMap(s => s.items);
+  const nBlock = all.filter(i => i.block && i.level !== 'ok').length;
   const V = { ok: ['Pronto per Geo-IT3D', 'Nessun errore e nessun avviso.', 'var(--ok)'], warn: ['Pronto, con avvisi', 'Nessun errore: gli avvisi sono ammessi, ma vale la pena leggerli.', 'var(--warn)'], err: [`${st.err} ${st.err === 1 ? 'errore' : 'errori'} da correggere`, '', 'var(--err)'] }[R.verdict];
-  const nFix = R.sections.flatMap(s => s.items).filter(i => i.fix && i.level !== 'ok').length;
-  if (R.verdict === 'err') V[1] = nFix ? `${nFix} ${nFix === 1 ? 'si corregge' : 'si correggono'} in automatico: scarica il pacchetto corretto e verifica di nuovo.` : 'Le correzioni vanno fatte a mano: ogni voce dice dove e come.';
+  const nFix = all.filter(i => i.fix && i.level !== 'ok').length;
+  if (R.verdict === 'err') V[1] = nFix ? `${nFix} ${nFix === 1 ? 'si corregge' : 'si correggono'} in automatico: applica le correzioni e verifica di nuovo.` : 'Le correzioni vanno fatte a mano: ogni voce dice dove e come.';
+  else if (nBlock) { V[0] = 'Conforme al notebook, ma Geo-IT3D non lo caricherebbe'; V[1] = `${nBlock} ${nBlock === 1 ? 'problema blocca' : 'problemi bloccano'} il caricamento nel visualizzatore: li trovi in "Caricamento in Geo-IT3D".`; V[2] = 'var(--warn)'; }
   $('#vhead').style.setProperty('--c', V[2]);
   $('#vhead').innerHTML = `<p class="mute">${esc(name)} · ${state.input.length} file letti</p><h2>${esc(V[0])}</h2><p>${esc(V[1])}</p>`;
   const C = [['err', 'Errori', st.err, 'var(--err)', 'var(--errb)'], ['warn', 'Avvisi', st.warn, 'var(--warn)', 'var(--warnb)'], ['ok', 'Superate', st.ok, 'var(--ok)', 'var(--okb)']];
   $('#counts').innerHTML = C.map(c => `<button type="button" data-f="${c[0]}" aria-pressed="${filter === c[0]}" style="--c:${c[3]};--b:${c[4]}"><b>${c[2]}</b>${c[1]}</button>`).join('');
   $('#fixlog').innerHTML = F.log.length ? F.log.map(l => `<li>${esc(l)}</li>`).join('') : '<li>Nessuna correzione automatica disponibile per questo pacchetto.</li>';
-  $('#dlFix').disabled = !F.log.length;
+  $('#dlFix').textContent = F.log.length ? 'Scarica il pacchetto corretto (.zip)' : 'Scarica lo ZIP pronto per Geo-IT3D';
+  $('#applyFix').hidden = !F.log.length;
+  // passi: carica → correggi → scarica
+  const manual = all.filter(i => i.level === 'err' && !i.fix).length + all.filter(i => i.block && i.level !== 'ok' && !i.fix).length;
+  const s2 = R.verdict === 'err' || nBlock ? (F.log.length ? `${nFix} correzioni automatiche${manual ? `, ${manual} da fare a mano` : ''}` : `${manual} correzioni da fare a mano`) : 'Niente da correggere';
+  const ready = R.verdict !== 'err' && !nBlock;
+  $('#stepper').innerHTML = [
+    ['done', 'Carica', `${state.input.length} file letti`],
+    [ready ? 'done' : 'now', 'Correggi', s2],
+    [ready ? 'now' : 'todo', 'Scarica', ready ? 'Il pacchetto si può caricare in Geo-IT3D' : 'Dopo le correzioni']
+  ].map((s, k) => `<li class="${s[0]}"><b>${k + 1}</b><span><strong>${s[1]}</strong>${esc(s[2])}</span></li>`).join('');
   // matrice
   const cols = Object.keys(SEC_SHORT);
   $('#matrix').innerHTML = `<table><thead><tr><th>File</th>${cols.map(c => `<th>${SEC_SHORT[c]}</th>`).join('')}</tr></thead><tbody>${G.REQUIRED.map(f => `<tr><td>${esc(f)}</td>${cols.map(c => { const v = R.files[f] && R.files[f][c]; return `<td>${v ? `<a href="#s-${c}" data-open="${c}" aria-label="${SEC_SHORT[c]}: ${v === 'ok' ? 'superata' : v === 'warn' ? 'avvisi' : 'errori'}"><span class="dot ${v}">${ICON[v]}</span></a>` : '<span class="dot na">·</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
@@ -167,7 +217,7 @@ function suggest(r, others, missing) {
 }
 function renderPkg() {
   const { R, input } = state, have = R.names || {};
-  const missing = G.REQUIRED.filter(r => !have[r]), others = Object.keys(have).filter(n => !G.REQUIRED.includes(n));
+  const missing = G.REQUIRED.filter(r => !have[r]), others = Object.keys(have).filter(n => !G.REQUIRED.includes(n) && !G.OPTIONAL[n]);
   const used = new Set(Object.values(have));
   const miss = missing.map(r => {
     const sug = suggest(r, others, missing);
@@ -178,7 +228,7 @@ function renderPkg() {
   }).join('');
   const rows = input.map((f, i) => {
     const b = G.base(f.path);
-    const st = ignored(f.path) ? ['na', 'ignorato'] : !used.has(f) ? ['warn', 'doppione, non usato'] : G.REQUIRED.includes(b) ? ['ok', 'riconosciuto'] : ['warn', 'non previsto'];
+    const st = ignored(f.path) ? ['na', 'ignorato'] : !used.has(f) ? ['warn', 'doppione, non usato'] : G.REQUIRED.includes(b) ? ['ok', 'riconosciuto'] : G.OPTIONAL[b] ? ['ok', 'facoltativo'] : ['warn', 'non previsto'];
     const ren = st[1] === 'non previsto' && missing.length ? `<select data-ren-i="${i}" aria-label="Rinomina ${esc(b)}"><option value="">Rinomina in…</option>${missing.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}</select>` : '';
     return `<tr><td>${esc(f.path)}</td><td>${size(f.bytes.length)}</td><td><span class="st ${st[0]}">${st[1]}</span></td><td><span class="pk-row">${ren}<button class="btn sm" type="button" data-del="${i}" aria-label="Togli ${esc(f.path)}">Togli</button></span></td></tr>`;
   }).join('');
@@ -190,7 +240,7 @@ function renderPkg() {
     <p class="pk-act"><button class="btn sm" type="button" data-add="">Aggiungi altri file</button><span class="mute">anche uno ZIP o più file insieme; un file con lo stesso nome sostituisce quello caricato</span></p></div></details>`;
 }
 let addAs = '';
-const renameAt = (i, to) => { const input = state.input.map((f, k) => k === i ? { path: f.path.replace(/[^\\/]*$/, '') + to, bytes: f.bytes } : f); toast(`${G.base(state.input[i].path)} → ${to}: verifica ripetuta`); redo(input); };
+const renameAt = (i, to) => { const input = state.input.map((f, k) => k === i ? Object.assign({}, f, { path: f.path.replace(/[^\\/]*$/, '') + to }) : f); toast(`${G.base(state.input[i].path)} → ${to}: verifica ripetuta`); redo(input); };
 const renameBase = (from, to) => { const i = state.input.findIndex(f => !ignored(f.path) && G.base(f.path) === from); if (i >= 0) renameAt(i, to); };
 $('#pkgWrap').addEventListener('click', e => {
   if (!state) return;
@@ -204,34 +254,117 @@ $('#pkgWrap').addEventListener('change', e => {
   else if (e.target.dataset.renI) renameAt(Number(e.target.dataset.renI), e.target.value);
 });
 $('#inAdd').addEventListener('change', e => { pick([...e.target.files], { add: true, as: addAs }); e.target.value = ''; });
+// una voce dell'elenco: messaggio, etichette e, per i codici non validi, un campo con ricerca per scegliere quello giusto
+function itemHTML(i, showFile = true) {
+  const pickers = i.codes && i.bad && D.domains[i.codes] ? `<div class="cpick">${i.bad.slice(0, 6).map(v => `<label><code>${esc(v)}</code> →<input list="dl-${esc(i.codes)}" data-cfile="${esc(i.file)}" data-ccol="${esc(i.codes)}" data-cfrom="${esc(v)}" placeholder="cerca codice o parola" autocomplete="off"></label><button class="btn sm" type="button" data-capply>Applica</button>`).join('')}</div>` : '';
+  return `<li><span class="dot ${i.level}">${ICON[i.level]}</span><div>${showFile && i.file ? `<span class="f">${esc(i.file)}</span><br>` : ''}${esc(i.msg)}${i.block && i.level !== 'ok' ? '<span class="tag blk">blocca Geo-IT3D</span>' : ''}${i.extra ? '<span class="tag">verifica aggiuntiva</span>' : ''}${i.fix ? `<span class="fx">${i.fix.guess ? 'correzione proposta' : 'si corregge in automatico'}</span>` : ''}${pickers}</div></li>`;
+}
+// elenchi per la ricerca nei campi codice (datalist): codice + significato
+function codeLists() {
+  const box = $('#dlists'); if (!box || box.dataset.ready) return;
+  box.innerHTML = Object.keys(D.domains).map(k => `<datalist id="dl-${esc(k)}">${D.domains[k].map(c => { const L = k.startsWith('color') ? [D.colors[String(parseInt(c, 10))] || ''] : D.labels[c] || ['']; return `<option value="${esc(c)}">${esc(L[0])}</option>`; }).join('')}</datalist>`).join('');
+  box.dataset.ready = '1';
+}
 function renderSecs() {
   const { R } = state;
-  $('#filt').innerHTML = `<span class="mute">Mostra:</span>` + [['all', 'Tutto'], ['err', 'Solo errori'], ['warn', 'Solo avvisi'], ['ok', 'Solo superate']].map(f => `<button class="btn" type="button" data-f="${f[0]}" aria-pressed="${filter === f[0]}">${f[1]}</button>`).join('');
+  codeLists();
+  $('#filt').innerHTML = `<span class="mute">Mostra:</span>` + [['all', 'Tutto'], ['err', 'Solo errori'], ['warn', 'Solo avvisi'], ['ok', 'Solo superate']].map(f => `<button class="btn" type="button" data-f="${f[0]}" aria-pressed="${filter === f[0]}">${f[1]}</button>`).join('')
+    + `<span class="seg" role="group" aria-label="Raggruppa"><button type="button" data-view="sec" aria-pressed="${view === 'sec'}">Per controllo</button><button type="button" data-view="obj" aria-pressed="${view === 'obj'}">Per oggetto</button></span>`;
   document.querySelectorAll('#counts button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === filter));
+  if (view === 'obj') { renderObjs(); return; }
   $('#secs').innerHTML = R.sections.filter(s => filter === 'all' || s.items.some(i => i.level === filter)).map(s => {
     const n = { err: 0, warn: 0, ok: 0 }; s.items.forEach(i => n[i.level]++);
-    const items = s.items.filter(i => filter === 'all' || i.level === filter);
-    return `<details class="sec" id="s-${s.id}" ${n.err && filter !== 'ok' ? 'open' : ''}><summary><span class="dot ${n.err ? 'err' : n.warn ? 'warn' : s.items.length ? 'ok' : 'na'}">${n.err ? ICON.err : n.warn ? ICON.warn : s.items.length ? ICON.ok : '·'}</span><div><h3>${esc(s.title)}</h3><span class="mute">${esc(s.desc)}</span></div><span class="tally">${n.err ? `<i class="e">${n.err}</i>` : ''}${n.warn ? `<i class="w">${n.warn}</i>` : ''}${n.ok ? `<i class="o">${n.ok}</i>` : ''}</span></summary><ul class="items">${items.length ? items.map(i => `<li><span class="dot ${i.level}">${ICON[i.level]}</span><div>${i.file ? `<span class="f">${esc(i.file)}</span><br>` : ''}${esc(i.msg)}${i.extra ? '<span class="tag">verifica aggiuntiva</span>' : ''}${i.fix ? `<span class="fx">${i.fix.guess ? 'correzione proposta' : 'si corregge in automatico'}</span>` : ''}</div></li>`).join('') : '<li><span></span><span class="mute">Niente da mostrare con questo filtro.</span></li>'}</ul></details>`;
+    const items = s.items.filter(i => filter === 'all' || i.level === filter), ref = REF[s.id];
+    const refHTML = ref ? `<li class="ref"><span></span><div><span class="mute">Linee guida ${esc(ref[0])}</span><span class="ex"><span class="ok">giusto</span> <code>${esc(ref[1])}</code></span><span class="ex"><span class="ko">sbagliato</span> <code>${esc(ref[2])}</code></span></div></li>` : '';
+    return `<details class="sec" id="s-${s.id}" ${(n.err || s.items.some(i => i.block && i.level !== 'ok')) && filter !== 'ok' ? 'open' : ''}><summary><span class="dot ${n.err ? 'err' : n.warn ? 'warn' : s.items.length ? 'ok' : 'na'}">${n.err ? ICON.err : n.warn ? ICON.warn : s.items.length ? ICON.ok : '·'}</span><div><h3>${esc(s.title)}</h3><span class="mute">${esc(s.desc)}</span></div><span class="tally">${n.err ? `<i class="e">${n.err}</i>` : ''}${n.warn ? `<i class="w">${n.warn}</i>` : ''}${n.ok ? `<i class="o">${n.ok}</i>` : ''}</span></summary><ul class="items">${refHTML}${items.length ? items.map(i => itemHTML(i)).join('') : '<li><span></span><span class="mute">Niente da mostrare con questo filtro.</span></li>'}</ul></details>`;
   }).join('');
+}
+// vista per oggetto: ogni faglia, superficie o unità con i suoi problemi; il resto raggruppato per file
+function renderObjs() {
+  const { R } = state, groups = new Map(), lv = filter === 'all' ? ['err', 'warn'] : [filter];
+  const put = (k, i) => { if (!groups.has(k)) groups.set(k, []); if (!groups.get(k).includes(i)) groups.get(k).push(i); };
+  R.sections.forEach(s => s.items.forEach(i => {
+    if (!lv.includes(i.level)) return;
+    const ids = new Set((i.ids || []).concat(i.msg.match(OBJ_RE) || []));
+    if (ids.size) ids.forEach(id => put(id, i)); else put('file:' + (i.file || 'pacchetto'), i);
+  }));
+  const kind = { FLT: ['Faglia', 'main_fault_attributes.csv', 'name_fault'], SRF: ['Superficie', 'main_horizon_attributes.csv', 'name_surface'], UNT: ['Unità', 'main_unit_attributes.csv', 'name_unit'] };
+  const keys = [...groups.keys()].sort((a, b) => (a.startsWith('file:') ? 1 : 0) - (b.startsWith('file:') ? 1 : 0) || a.localeCompare(b));
+  $('#secs').innerHTML = keys.length ? keys.map(k => {
+    const items = groups.get(k), worst = items.some(i => i.level === 'err') ? 'err' : items.some(i => i.level === 'warn') ? 'warn' : 'ok';
+    if (k.startsWith('file:')) return `<details class="sec obj" open><summary><span class="dot ${worst}">${ICON[worst]}</span><div><h3><code>${esc(k.slice(5))}</code></h3><span class="mute">Problemi del file, non di un singolo oggetto</span></div><span class="tally"><i class="${worst === 'err' ? 'e' : 'w'}">${items.length}</i></span></summary><ul class="items">${items.map(i => itemHTML(i, false)).join('')}</ul></details>`;
+    const K = kind[k.slice(0, 3)], t = R.tables[K[1]], row = t && t.rows.find(o => o.id === k), m = V3 && V3.meshes && V3.meshes.find(x => x.userData.s.name === k);
+    return `<details class="sec obj" open><summary><span class="dot ${worst}">${ICON[worst]}</span><div><h3><code>${esc(k)}</code> ${row && row[K[2]] ? esc(row[K[2]]) : ''}</h3><span class="mute">${K[0]}${row ? '' : ' · nessuna riga in ' + K[1]}</span></div><span class="tally">${m ? `<button class="btn sm" type="button" data-show="${esc(k)}">Mostra nel 3D</button>` : ''}<i class="${worst === 'err' ? 'e' : 'w'}">${items.length}</i></span></summary><ul class="items">${items.map(i => itemHTML(i)).join('')}</ul></details>`;
+  }).join('') : '<p class="mute">Nessun problema da mostrare con questo filtro.</p>';
+}
+// sostituisce valori in una colonna di un CSV del pacchetto caricato (rispetta BOM e fine riga) e ripete la verifica
+function editCSV(n, c, map) {
+  const i = state.input.findIndex(f => !ignored(f.path) && G.base(f.path) === n); if (i < 0) return 0;
+  const d = G.decode(state.input[i].bytes), crlf = /\r\n/.test(d.text), p = G.parseCSV(d.text, ','), k = (p.rows[0] || []).map(h => h.trim()).indexOf(c);
+  if (k < 0) return 0;
+  let cnt = 0; p.rows.forEach((r, j) => { if (j && Object.prototype.hasOwnProperty.call(map, r[k])) { r[k] = map[r[k]]; cnt++; } });
+  const text = (d.bom ? '﻿' : '') + p.rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join(crlf ? '\r\n' : '\n') + (crlf ? '\r\n' : '\n');
+  const input = state.input.map((f, j) => j === i ? Object.assign({}, f, { bytes: new TextEncoder().encode(text) }) : f);
+  redo(input); return cnt;
 }
 document.addEventListener('click', e => {
   const f = e.target.closest('[data-f]'); if (f && state) { filter = f.dataset.f === filter && f.closest('#counts') ? 'all' : f.dataset.f; renderSecs(); return; }
-  const o = e.target.closest('[data-open]'); if (o) { e.preventDefault(); if (filter !== 'all') { filter = 'all'; renderSecs(); } const d = document.getElementById('s-' + o.dataset.open); if (d) { d.open = true; d.scrollIntoView(); } }
+  const v = e.target.closest('[data-view]'); if (v && state) { view = v.dataset.view; renderSecs(); return; }
+  const sh = e.target.closest('[data-show]'); if (sh && V3) { e.preventDefault(); const m = V3.meshes.find(x => x.userData.s.name === sh.dataset.show); if (m) { select(m); focusOn(m); $('#vista').scrollIntoView({ behavior: 'smooth' }); } return; }
+  const ap = e.target.closest('[data-capply]'); if (ap && state) {
+    const inp = ap.previousElementSibling.querySelector('input'), to = inp.value.trim(), col = inp.dataset.ccol, dom = D.domains[col] || [];
+    const hit = dom.find(c => c === to) || dom.find(c => c.toLowerCase() === to.toLowerCase());
+    if (!hit) { toast('Scegli un codice dall\'elenco'); inp.focus(); return; }
+    const cnt = editCSV(inp.dataset.cfile, col, { [inp.dataset.cfrom]: hit });
+    if (cnt) toast(`${inp.dataset.cfrom} → ${hit} in ${cnt} ${cnt === 1 ? 'riga' : 'righe'}: verifica ripetuta`);
+    return;
+  }
+  const o = e.target.closest('[data-open]'); if (o) { e.preventDefault(); if (filter !== 'all' || view !== 'sec') { filter = 'all'; view = 'sec'; renderSecs(); } const d = document.getElementById('s-' + o.dataset.open); if (d) { d.open = true; d.scrollIntoView(); } }
+});
+$('#applyFix').addEventListener('click', () => {
+  if (!state) return;
+  const input = Object.entries(state.F.files).map(([n, b]) => ({ path: n, bytes: b }));
+  toast('Correzioni applicate: verifica ripetuta'); redo(input);
 });
 $('#dlRep').addEventListener('click', () => state && save(`verifica_${slug(state.name)}.txt`, G.report(state.R, meta())));
 $('#cpRep').addEventListener('click', () => state && copy(G.report(state.R, meta())));
 $('#again').addEventListener('click', () => { $('#esito').hidden = true; $('#vista').hidden = true; window.scrollTo(0, 0); });
 $('#dlFix').addEventListener('click', async () => {
-  if (!state || !window.JSZip) return; const z = new JSZip(), base = slug(state.name) + '_corretto/';
-  for (const [n, b] of Object.entries(state.F.files)) z.file(base + n, b);
-  z.file(base + 'CORREZIONI.txt', 'Correzioni applicate da Geo-IT3D Check il ' + state.date.toLocaleString('it-IT') + ':\n\n' + state.F.log.map(l => '- ' + l).join('\n') + '\n\nControlla le correzioni proposte (codici) e verifica di nuovo il pacchetto.\n');
-  save(slug(state.name) + '_corretto.zip', await z.generateAsync({ type: 'blob' }));
+  // i file vanno nella radice dello ZIP: Geo-IT3D estrae l'archivio e li cerca lì (niente cartelle, niente file in più)
+  if (!state || !window.JSZip) return; const z = new JSZip();
+  for (const [n, b] of Object.entries(state.F.files)) if (G.REQUIRED.includes(n) || G.OPTIONAL[n]) z.file(n, b);
+  const fixed = state.F.log.length;
+  save(slug(state.name) + (fixed ? '_corretto.zip' : '_geoit3d.zip'), await z.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
 });
 const slug = s => String(s).replace(/\s*\(.*\)$/, '').replace(/[^\w.-]+/g, '_').slice(0, 60) || 'pacchetto';
 const meta = () => ({ name: state.name, date: state.date.toLocaleString('it-IT') });
 
 /* ---------- anteprima 3D ---------- */
 let V3 = null;
+// saldatura dei vertici coincidenti (coordinate già in scala, modello largo 100): se il TS ripete i vertici
+// per ogni triangolo le normali restano per faccia e la superficie sembra sfaccettata. null se non serve.
+function weld(pos, idx) {
+  const n0 = pos.length / 3, map = new Map(), rem = new Uint32Array(n0), out = new Float32Array(pos.length), q = v => Math.round(v * 1e4);
+  let n = 0;
+  for (let i = 0; i < n0; i++) {
+    const k = q(pos[3 * i]) + ',' + q(pos[3 * i + 1]) + ',' + q(pos[3 * i + 2]);
+    let j = map.get(k);
+    if (j === undefined) { j = n++; map.set(k, j); out[3 * j] = pos[3 * i]; out[3 * j + 1] = pos[3 * i + 1]; out[3 * j + 2] = pos[3 * i + 2]; }
+    rem[i] = j;
+  }
+  if (n === n0) return null;
+  const ix = new Uint32Array(idx.length); for (let i = 0; i < idx.length; i++) ix[i] = rem[idx[i]];
+  return { pos: out.slice(0, 3 * n), idx: ix };
+}
+// reticolo dei triangoli, creato solo quando serve
+function wires(on) {
+  if (!V3 || !V3.meshes) return;
+  V3.meshes.forEach(m => {
+    if (on && !m.userData.wire) { const l = new THREE.LineSegments(new THREE.WireframeGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 })); l.raycast = () => {}; m.add(l); m.userData.wire = l; }
+    if (m.userData.wire) m.userData.wire.visible = on;
+  });
+  V3.draw();
+}
 const no3d = () => { const st = $('#stage'); if (!st.querySelector('.nolib')) st.insertAdjacentHTML('beforeend', '<div class="nolib">L\'anteprima 3D ha bisogno di WebGL, che in questo browser non è attivo. Le verifiche sono comunque complete.</div>'); $('#vista').hidden = false; };
 function build3d() {
   const { R } = state;
@@ -239,27 +372,49 @@ function build3d() {
   const stage = $('#stage');
   if (!window.THREE || !THREE.OrbitControls) { no3d(); return; }
   if (!V3) {
-    const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(2, devicePixelRatio)); stage.prepend(renderer.domElement);
+    // alpha: lo sfondo è il gradiente CSS dello stage
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); renderer.setClearColor(0x000000, 0); renderer.setPixelRatio(Math.min(2, devicePixelRatio)); stage.prepend(renderer.domElement);
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(38, 1, 0.1, 5000);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.85)); const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(-60, 120, 80); scene.add(sun);
-    const controls = new THREE.OrbitControls(camera, renderer.domElement); controls.enableDamping = false;
+    // luce emisferica (alto/basso) + una luce agganciata alla camera, in alto a sinistra rispetto a chi guarda:
+    // la parte inquadrata è sempre illuminata e il rilievo si legge da ogni angolazione
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4652, 0.6));
+    const head = new THREE.DirectionalLight(0xffffff, 0.7); head.position.set(-0.6, 1, 0.8); camera.add(head); scene.add(camera);
+    // mouse: sinistro tenuto premuto sposta, clic sinistro apre le info, destro tenuto premuto ruota, rotella zoom
+    const controls = new THREE.OrbitControls(camera, renderer.domElement); controls.enableDamping = false; controls.screenSpacePanning = true;
+    controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     const draw = () => renderer.render(scene, camera); controls.addEventListener('change', draw);
     const size = () => { const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); draw(); };
     const ro = new ResizeObserver(size); ro.observe(stage);
-    let down = null; renderer.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
-    renderer.domElement.addEventListener('pointerup', e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; pickAt(e); });
-    renderer.domElement.addEventListener('pointermove', e => { if (V3.mode !== 'sel' || e.buttons) return; V3.mv = e; if (!V3.raf) V3.raf = requestAnimationFrame(hover); });
-    renderer.domElement.addEventListener('pointerleave', () => { V3.mv = null; hover(); });
-    V3 = { renderer, scene, camera, controls, draw, size, root: null, groups: {}, ray: new THREE.Raycaster() };
+    const cv = renderer.domElement; let down = null;
+    cv.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY, e.button]; stage.dataset.drag = e.button === 2 ? 'rot' : e.button === 0 ? 'pan' : ''; $('#tip').hidden = true; });
+    cv.addEventListener('pointerup', e => { stage.dataset.drag = ''; if (!down || down[2] !== 0 || e.button !== 0 || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) { down = null; return; } down = null; pickAt(e); });
+    cv.addEventListener('pointermove', e => { if (e.buttons) return; V3.mv = e; if (!V3.raf) V3.raf = requestAnimationFrame(hover); });
+    cv.addEventListener('pointerleave', () => { V3.mv = null; hover(); });
+    cv.addEventListener('contextmenu', e => e.preventDefault());
+    V3 = { renderer, scene, camera, controls, draw, size, root: null, groups: {}, ray: new THREE.Raycaster(), cmode: 'pkg', tone: false };
+    const touch = matchMedia('(pointer: coarse)').matches;
+    $('#hint').innerHTML = touch ? '<span><b>Tocca</b> info</span><span><b>Un dito</b> ruota</span><span><b>Due dita</b> zoom e sposta</span>'
+      : '<span><b>Clic sinistro</b> info</span><span><b>Tieni premuto sinistro</b> sposta</span><span><b>Tieni premuto destro</b> ruota</span><span><b>Rotella</b> zoom</span>';
   }
   if (V3.root) { V3.scene.remove(V3.root); V3.root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
   const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   R.surfaces.forEach(s => { for (let k = 0; k < s.xyz.length; k++) { const a = k % 3, v = s.xyz[k]; if (v < bb[a]) bb[a] = v; if (v > bb[a + 3]) bb[a + 3] = v; } });
   const cx = (bb[0] + bb[3]) / 2, cy = (bb[1] + bb[4]) / 2, cz = (bb[2] + bb[5]) / 2, sc = 100 / Math.max(bb[3] - bb[0], bb[4] - bb[1], 1);
-  const color = s => {
-    const map = { 'faults.ts': ['main_fault_attributes.csv', 'color_fault', '#eb6a3a'], 'horizons.ts': ['main_horizon_attributes.csv', 'color_surface', '#d9b991'], 'units.ts': ['main_unit_attributes.csv', 'color_unit', '#b0d5e5'], 'dem.ts': [null, null, '#c6d99e'] }[s.file];
-    const t = map[0] && R.tables[map[0]], row = t && t.rows.find(r => r.id === s.name), code = row && row[map[1]];
-    return (code && D.colors[String(parseInt(code, 10))]) || map[2];
+  // colore del pacchetto, colore atteso dalle linee guida (Tabelle 2 e 5) e color_tone di ogni geometria
+  const CMAP = { 'faults.ts': ['main_fault_attributes.csv', 'color_fault', '#eb6a3a'], 'horizons.ts': ['main_horizon_attributes.csv', 'color_surface', '#d9b991'], 'units.ts': ['main_unit_attributes.csv', 'color_unit', '#b0d5e5'], 'dem.ts': [null, null, '#c6d99e'] };
+  const wrong = new Set(R.sections.flatMap(x => x.items).filter(i => i.kind === 'color').flatMap(i => i.ids || []));
+  const hexOf = n => n != null && D.colors[String(parseInt(n, 10))];
+  const colors = s => {
+    const map = CMAP[s.file], t = map[0] && R.tables[map[0]], row = t && t.rows.find(r => r.id === s.name), code = row && row[map[1]];
+    const col = hexOf(code) || map[2], C = D.carg;
+    let exp = col;
+    if (wrong.has(s.name) && C && row) {
+      if (s.file === 'faults.ts') exp = hexOf(C.fault[String(row.type_fault || '').trim().toUpperCase()]) || col;
+      else { const a = [row.age_max_surface, row.age_up, row.age_min_surface, row.age_low].map(v => v && C.ages[String(v).trim().toUpperCase()]).find(z => z && z.c); exp = a ? hexOf(a.c) || col : col; }
+    }
+    const tn = row && /^\d+$/.test(String(row.color_tone || '').trim()) ? Number(row.color_tone) : 100;
+    return { col, exp, bad: wrong.has(s.name), tone: Math.min(100, tn) };
   };
   const TAB = { 'faults.ts': ['main_fault_attributes.csv', 'name_fault'], 'horizons.ts': ['main_horizon_attributes.csv', 'name_surface'], 'units.ts': ['main_unit_attributes.csv', 'name_unit'] };
   const label = s => { const m = TAB[s.file], t = m && R.tables[m[0]], row = t && t.rows.find(r => r.id === s.name); return (row && row[m[1]]) || ''; };
@@ -268,14 +423,18 @@ function build3d() {
     if (!s.idx.length) continue;
     const pos = new Float32Array(s.xyz.length);
     for (let k = 0; k < s.xyz.length; k += 3) { pos[k] = (s.xyz[k] - cx) * sc; pos[k + 1] = (s.xyz[k + 2] - cz) * sc; pos[k + 2] = -(s.xyz[k + 1] - cy) * sc; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(s.idx.length > 65535 * 3 ? new THREE.Uint32BufferAttribute(s.idx, 1) : s.idx); g.computeVertexNormals();
-    const dem = s.file === 'dem.ts', col = color(s);
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide, transparent: dem, opacity: dem ? 0.55 : 1, depthWrite: !dem }));
-    m.userData = { s, col, label: label(s), k: meshes.length };
+    // le unità sono volumi chiusi con spigoli netti: si saldano solo superfici, faglie e DEM
+    const w = s.file === 'units.ts' ? null : weld(pos, s.idx);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(w ? w.pos : pos, 3)); g.setIndex(new THREE.BufferAttribute(w ? w.idx : Uint32Array.from(s.idx), 1)); g.computeVertexNormals();
+    const dem = s.file === 'dem.ts', cs = colors(s), col = cs.col;
+    // Phong: luce calcolata per pixel (Lambert la calcola per vertice e i triangoli grandi sembrano a scaglie);
+    // polygonOffset tiene la superficie un filo dietro al reticolo dei triangoli
+    const m = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: col, specular: 0x181818, shininess: 16, side: THREE.DoubleSide, transparent: dem, opacity: dem ? 0.55 : 1, depthWrite: !dem, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+    m.userData = { s, col, exp: cs.exp, bad: cs.bad, tone: cs.tone, dem, label: label(s), k: meshes.length };
     m.visible = s.file !== 'units.ts'; // le unità coprono le superfici: partono spente
     meshes.push(m); (groups[s.file] || (groups[s.file] = new THREE.Group())).add(m);
   }
-  Object.values(groups).forEach(g => root.add(g)); V3.scene.add(root); V3.root = root; V3.groups = groups; V3.meshes = meshes; V3.sel = V3.hov = null;
+  Object.values(groups).forEach(g => root.add(g)); V3.scene.add(root); V3.root = root; V3.groups = groups; V3.meshes = meshes; V3.sel = V3.hov = null; if ($('#wire').checked) wires(true);
   const ex = Number($('#ex').value); root.scale.y = ex;
   V3.home = () => { const r = 100 * 0.9; V3.camera.position.set(-r * 0.9, r * 0.75, r * 1.1); V3.controls.target.set(0, 0, 0); V3.controls.update(); V3.draw(); };
   V3.home();
@@ -288,8 +447,31 @@ function build3d() {
     return `<div class="lg"><div class="lg-h"><button type="button" class="lg-x" aria-expanded="false" aria-controls="${id}" aria-label="Espandi ${NAMES[f]}">${CHEV}</button><label><input type="checkbox" data-g="${f}"><span class="sw" style="background:${sw}"></span>${NAMES[f]} <span class="mute">(${ms.length})</span></label></div>
       <ul class="lg-l" id="${id}" hidden>${ms.map(m => { const u = m.userData; return `<li data-k="${u.k}"><input type="checkbox" data-k="${u.k}" aria-label="Mostra ${esc(u.s.name)}"><span class="sw" style="background:${u.col}"></span><button type="button" class="lg-n" data-sel="${u.k}" title="Seleziona ${esc(u.s.name)}"><span>${esc(u.s.name)}</span>${u.label ? `<small>${esc(u.label)}</small>` : ''}</button></li>`; }).join('')}</ul></div>`;
   }).join('');
-  syncLegend(); showInfo(null); setMode(V3.mode || 'rot');
+  const nBad = meshes.filter(m => m.userData.bad).length;
+  $('#cmodeNote').textContent = nBad ? `${nBad} ${nBad === 1 ? 'geometria ha' : 'geometrie hanno'} un colore diverso da quello delle linee guida.` : 'Tutti i colori sono coerenti con le linee guida.';
+  syncLegend(); showInfo(null); paint();
   requestAnimationFrame(V3.size);
+}
+// colori dell'anteprima: del pacchetto, attesi dalle linee guida, o solo le incoerenze; trasparenza da color_tone a richiesta
+function paint() {
+  if (!V3 || !V3.meshes) return;
+  V3.meshes.forEach(m => {
+    const u = m.userData, mt = m.material;
+    const c = V3.cmode === 'exp' ? u.exp : V3.cmode === 'diff' ? (u.dem ? '#c6d99e' : u.bad ? '#ff2bd6' : '#7d8790') : u.col;
+    mt.color.set(c);
+    const op = u.dem ? 0.55 : V3.tone ? Math.max(0.12, u.tone / 100) : 1;
+    mt.opacity = op; mt.transparent = op < 1; mt.depthWrite = op >= 1; mt.needsUpdate = true;
+    const li = $(`#layers li[data-k="${u.k}"] .sw`); if (li) li.style.background = c;
+  });
+  V3.draw();
+}
+// inquadra una geometria mantenendo la direzione della vista
+function focusOn(m) {
+  if (!V3 || !m) return;
+  V3.root.updateMatrixWorld(true); m.geometry.computeBoundingBox();
+  const b = m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld), c = b.getCenter(new THREE.Vector3()), r = Math.max(b.getSize(new THREE.Vector3()).length() / 2, 6);
+  const dir = V3.camera.position.clone().sub(V3.controls.target).normalize();
+  V3.controls.target.copy(c); V3.camera.position.copy(c).add(dir.multiplyScalar(r * 2.6)); V3.controls.update(); V3.draw();
 }
 function syncLegend() {
   if (!V3) return;
@@ -314,9 +496,13 @@ function showInfo(m) {
   };
   box.style.setProperty('--c', u.col); $('#infoSw').style.background = u.col;
   $('#infoT').innerHTML = `<b>${esc(s.name)}</b><span>${u.label ? esc(u.label) + ' · ' : ''}${esc(s.file)}, ${(s.idx.length / 3).toLocaleString('it-IT')} triangoli</span>`;
-  $('#pick').innerHTML = row ? `<table>${Object.entries(row).filter(([k]) => k !== '_line' && k !== 'id').map(([k, v]) => `<tr><td>${esc(k)}</td><td>${val(k, v)}</td></tr>`).join('')}</table>` : `<p class="mute" style="margin:6px 0">${t ? 'Nessuna riga con questo ID in ' + esc(t) + '.' : 'La topografia non ha attributi.'}</p>`;
+  // problemi di questo oggetto, presi dalla verifica
+  const probs = state.R.sections.flatMap(x => x.items).filter(i => i.level !== 'ok' && ((i.ids || []).includes(s.name) || (i.msg.match(OBJ_RE) || []).includes(s.name)));
+  const pb = probs.length ? `<div class="iprob"><b>${probs.length} ${probs.length === 1 ? 'problema' : 'problemi'}</b><ul>${probs.slice(0, 4).map(i => `<li class="${i.level}">${esc(i.msg.length > 160 ? i.msg.slice(0, 157) + '…' : i.msg)}</li>`).join('')}</ul>${u.bad && u.exp !== u.col ? `<p>Colore atteso: <span class="sw" style="background:${esc(u.exp)};vertical-align:-2px"></span> ${esc(u.exp)}</p>` : ''}</div>` : '';
+  $('#pick').innerHTML = pb + (row ? `<table>${Object.entries(row).filter(([k]) => k !== '_line' && k !== 'id').map(([k, v]) => `<tr><td>${esc(k)}</td><td>${val(k, v)}</td></tr>`).join('')}</table>` : `<p class="mute" style="margin:6px 0">${t ? 'Nessuna riga con questo ID in ' + esc(t) + '.' : 'La topografia non ha attributi.'}</p>`);
   box.hidden = false; $('#pick').scrollTop = 0;
 }
+$('#infoFit').addEventListener('click', () => V3 && V3.sel && focusOn(V3.sel));
 $('#infoX').addEventListener('click', () => V3 && select(null));
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && V3 && V3.sel && !$('#vista').hidden) select(null); });
 const glow = m => { if (m) m.material.emissive.setHex(m === V3.sel ? 0x553300 : m === V3.hov ? 0x1d4152 : 0); };
@@ -337,26 +523,18 @@ function hitAt(e) {
   return hit ? hit.object : null;
 }
 function pickAt(e) { const m = hitAt(e); select(m && m === V3.sel ? null : m); }
-// passaggio del mouse in modalità freccia: evidenzia la geometria e mostra il nome
+// passaggio del mouse: evidenzia la geometria e mostra il nome
 function hover() {
   V3.raf = 0;
-  const e = V3.mv, m = e && V3.mode === 'sel' ? hitAt(e) : null, tip = $('#tip');
+  const e = V3.mv, m = e ? hitAt(e) : null, tip = $('#tip');
   if (m !== V3.hov) { const old = V3.hov; V3.hov = m; glow(old); glow(m); V3.draw(); }
   if (!m) { tip.hidden = true; return; }
   const r = $('#stage').getBoundingClientRect(), u = m.userData;
   tip.innerHTML = `<b>${esc(u.s.name)}</b>${u.label ? ' · ' + esc(u.label) : ''}`;
   tip.style.left = Math.min(e.clientX - r.left + 14, r.width - 200) + 'px'; tip.style.top = (e.clientY - r.top) + 'px'; tip.hidden = false;
 }
-function setMode(mode) {
-  if (!V3) return;
-  V3.mode = mode; V3.controls.enableRotate = mode === 'rot';
-  $('#stage').classList.toggle('sel', mode === 'sel');
-  $('#tSel').setAttribute('aria-pressed', mode === 'sel'); $('#tRot').setAttribute('aria-pressed', mode === 'rot');
-  $('#hint').textContent = mode === 'sel' ? 'Freccia: clic su una superficie o un\'unità per selezionarla · rotella per lo zoom' : 'Trascina per ruotare · clic su una superficie per selezionarla';
-  if (mode !== 'sel') { V3.mv = null; hover(); }
-}
-$('#tSel').addEventListener('click', () => setMode('sel'));
-$('#tRot').addEventListener('click', () => setMode('rot'));
+$('#cmode').addEventListener('change', e => { if (V3) { V3.cmode = e.target.value; paint(); } });
+$('#tone').addEventListener('change', e => { if (V3) { V3.tone = e.target.checked; paint(); } });
 $('#layers').addEventListener('change', e => {
   if (!V3) return; const t = e.target;
   if (t.dataset.g) V3.groups[t.dataset.g].children.forEach(m => { m.visible = t.checked; });
@@ -370,6 +548,7 @@ $('#layers').addEventListener('click', e => {
 });
 $('#ex').addEventListener('input', e => { $('#exv').textContent = e.target.value + '×'; if (V3 && V3.root) { V3.root.scale.y = Number(e.target.value); V3.draw(); } });
 $('#reset3d').addEventListener('click', () => V3 && V3.home());
+$('#wire').addEventListener('change', e => wires(e.target.checked));
 
 /* ---------- modelli di file ---------- */
 {
@@ -378,8 +557,8 @@ $('#reset3d').addEventListener('click', () => V3 && V3.home());
   $('#tpl').innerHTML = Object.keys(T).map(n => { const cols = G.CSV[n] ? G.CSV[n].cols : Object.keys(G.DESCRIPTOR); return `<div class="card" style="--c:${C[n]}"><div class="thumb"></div><div class="in"><h3 style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15.5px;font-weight:600;overflow-wrap:anywhere">${esc(n)}</h3><p>${esc(D2[n])}</p><div class="cols">${cols.map(c => `<code>${esc(c)}</code>`).join('')}</div><div class="act"><button class="btn" type="button" data-cp="${esc(n)}">Copia ${n.endsWith('.csv') ? "l'intestazione" : 'il modello'}</button></div></div></div>`; }).join('');
   $('#tpl').addEventListener('click', e => { const b = e.target.closest('[data-cp]'); if (b) { const t = T[b.dataset.cp]; (navigator.clipboard ? navigator.clipboard.writeText(t.trim()) : Promise.reject()).then(() => toast('Copiato'), () => toast('Copia non riuscita')); } });
   // versione offline: lo zip si costruisce dai file della pagina stessa, così è sempre aggiornato
-  const APP_FILES = ['index.html', 'app.js', 'engine.js', 'example.js', 'data/domains.js', 'vendor/jszip.min.js', 'vendor/three.min.js', 'vendor/OrbitControls.js', 'fonts/TitilliumWeb-Regular.woff2', 'fonts/TitilliumWeb-SemiBold.woff2', 'fonts/TitilliumWeb-Bold.woff2', 'fonts/OFL.txt'];
-  if (location.protocol === 'file:') { const o = $('#offline'); if (o) o.hidden = true; const l = document.querySelector('a[href="#offline"]'); if (l) l.hidden = true; }
+  const APP_FILES = ['index.html', 'app.js', 'engine.js', 'example.js', 'data/domains.js', 'data/carg.js', 'img/geoit3d.svg', 'img/carg.svg', 'img/ispra.svg','vendor/jszip.min.js', 'vendor/three.min.js', 'vendor/OrbitControls.js', 'fonts/TitilliumWeb-Regular.woff2', 'fonts/TitilliumWeb-SemiBold.woff2', 'fonts/TitilliumWeb-Bold.woff2', 'fonts/OFL.txt'];
+  if (location.protocol === 'file:') { const o = $('#offline'); if (o) o.hidden = true; const l = document.querySelector('footer .offl'); if (l) l.hidden = true; }
   $('#dlApp').addEventListener('click', async e => {
     if (!window.JSZip) return;
     const b = e.currentTarget; b.disabled = true;
@@ -402,8 +581,12 @@ function initCodes() {
   const draw = () => {
     const s = q.value.trim().toLowerCase(), k = sel.value, rows = [];
     for (const f of k === '*' ? Object.keys(F) : [k]) for (const c of D.domains[f]) {
-      const col = f.startsWith('color'), L = D.labels[c] || ['', ''];
-      rows.push([c, col ? `<span class="sw" style="background:${esc(D.colors[c] || '#fff')};margin-right:8px;vertical-align:-2px"></span>${esc(D.colors[c] || '')}` : esc(L[0]), L[1], (c + ' ' + (col ? D.colors[c] : L[0])).toLowerCase(), F[f]]);
+      const col = f.startsWith('color'), L = D.labels[c] || ['', ''], C = D.carg;
+      // età: rango e colore della Tabella 2; tipi di faglia: colore della Tabella 5
+      const sw = n => n && D.colors[n] ? ` · colore <span class="sw" style="background:${esc(D.colors[n])};vertical-align:-2px"></span> ${n}` : '';
+      const a = C && f === 'age_up' && C.ages[c], fc = C && f === 'type_fault' && C.fault[c];
+      const more = a ? `<br><small class="mute">${esc(C.rankName[a.r[0]] || '')}${a.r === 'OA' ? ' ed età-piano' : ''}${sw(a.c)}</small>` : fc ? `<br><small class="mute">${esc(C.kinematics[fc])}${sw(fc)}</small>` : '';
+      rows.push([c, (col ? `<span class="sw" style="background:${esc(D.colors[c] || '#fff')};margin-right:8px;vertical-align:-2px"></span>${esc(D.colors[c] || '')}` : esc(L[0])) + more, L[1], (c + ' ' + (col ? D.colors[c] : L[0])).toLowerCase(), F[f]]);
     }
     const seen = new Set(), uniq = rows.filter(r => { const key = r[0] + r[4]; if (seen.has(key)) return false; seen.add(key); return true; });
     const hit = s ? uniq.filter(r => r[3].includes(s)) : uniq, show = hit.slice(0, 250);

@@ -28,6 +28,11 @@
     'main_unit_attributes.csv': ['type_unit', 'color_unit', 'type_event_process', 'type_event_environment', 'age_up', 'age_low', 'type_lithology_main', 'type_lithology_sec']
   };
   const BOOL = { 'main_fault_attributes.csv': ['active_fault', 'seismogenic_fault', 'capable_fault'] };
+  // file facoltativi letti da Geo-IT3D (linee guida §3.3): punti di misura dei parametri delle unità
+  const OPTIONAL = {
+    'main_unit_additional_attributes.csv': ['id', 'elm_number', 'elm_temperature', 'elm_temperature_uom', 'elm_density', 'elm_density_uom', 'elm_vp', 'elm_vp_uom', 'elm_vs', 'elm_vs_uom'],
+    'main_unit_additional_attributes_coordinates.csv': ['id', 'elm_number', 'elm_longitude', 'elm_latitude', 'elm_depth', 'elm_depth_uom']
+  };
   const GOCAD = { 'faults.ts': { pfx: 'FLT', csv: 'main_fault_attributes.csv' }, 'horizons.ts': { pfx: 'SRF', csv: 'main_horizon_attributes.csv' }, 'units.ts': { pfx: 'UNT', csv: 'main_unit_attributes.csv' } };
   const KW = {
     header: ['GOCAD', 'TSurf', 'HEADER', 'name:', 'NAME', 'AXIS_NAME', 'AXIS_UNIT', 'ZPOSITIVE', 'GOCAD_ORIGINAL_COORDINATE_SYSTEM', 'END_ORIGINAL_COORDINATE_SYSTEM', 'PROPERTIES', 'PROP_LEGAL_RANGES', 'NO_DATA_VALUES', 'PROPERTY_CLASSES', 'PROPERTY_KINDS', 'PROPERTY_SUBCLASSES', 'ESIZES', 'UNITS'],
@@ -113,17 +118,18 @@
 
     /* 1. file */
     const s1 = sec('file', 'File obbligatori', 'Gli 11 file richiesti, con i nomi esatti, nella stessa cartella.');
-    const others = Object.keys(byName).filter(n => !REQUIRED.includes(n));
+    const others = Object.keys(byName).filter(n => !REQUIRED.includes(n) && !OPTIONAL[n]);
     for (const r of REQUIRED) {
       if (byName[r]) { add(s1, 'ok', r, 'Presente'); continue; }
       const sim = others.filter(o => o.toLowerCase() === r.toLowerCase() || lev(o, r) <= 3).slice(0, 3);
       add(s1, 'err', r, 'File mancante' + (sim.length ? `. Forse è ${list(sim)}? Rinominalo esattamente "${r}".` : ''), { fix: sim.length === 1 ? { rename: [sim[0], r] } : null });
     }
     others.forEach(o => add(s1, 'warn', null, `File non previsto: '${o}'. Non serve al visualizzatore: puoi toglierlo dal pacchetto.`));
+    Object.keys(OPTIONAL).filter(n => byName[n]).forEach(n => add(s1, 'ok', n, 'File facoltativo riconosciuto: punti di misura dei parametri delle unità (linee guida §3.3).'));
     extra.filter(e => e.dup).forEach(e => add(s1, 'warn', e.name, `Ci sono due file chiamati '${e.name}' in cartelle diverse: viene usato il primo.`));
 
     const txt = {};
-    for (const n of REQUIRED) if (byName[n]) txt[n] = decode(byName[n].bytes);
+    for (const n of REQUIRED.concat(Object.keys(OPTIONAL))) if (byName[n]) txt[n] = decode(byName[n].bytes);
 
     /* 2. codifica */
     const s2 = sec('codifica', 'Codifica e fine riga', 'File in UTF-8 senza BOM e con terminazioni di riga LF (stile Unix).');
@@ -260,7 +266,7 @@
           e++; const u = [...new Set(b.map(o => o[c]))];
           const sug = isColor ? '' : u.slice(0, 3).map(v => { const s = near(v.trim(), c); return s.length ? `'${v}' → forse ${s.map(x => x + (D.labels[x] ? ' (' + D.labels[x][0] + ')' : '')).join(' o ')}` : ''; }).filter(Boolean).join('; ');
           const m = {}; if (!isColor) u.forEach(v => { const s1 = near(v.trim(), c); if (s1.length && lev(v.trim(), s1[0]) <= 2 && (s1.length === 1 || lev(v.trim(), s1[1]) > lev(v.trim(), s1[0]))) m[v] = s1[0]; });
-          add(s7, 'err', n, `Colonna '${c}': ${b.length} valori non validi (righe ${rowsTxt(b.map(o => o._line))}; valori ${list(u)}).` + (sug ? ' ' + sug + '.' : ''), { codes: c, fix: u.every(v => m[v]) ? { replace: [n, c, m], guess: true } : null });
+          add(s7, 'err', n, `Colonna '${c}': ${b.length} valori non validi (righe ${rowsTxt(b.map(o => o._line))}; valori ${list(u)}).` + (sug ? ' ' + sug + '.' : ''), { codes: c, bad: u, fix: u.every(v => m[v]) ? { replace: [n, c, m], guess: true } : null });
         }
       }
       if (!e) add(s7, 'ok', n, 'Tutti i codici sono nelle codelist');
@@ -345,6 +351,159 @@
     }
     if (cms.size > 1) add(s3, 'warn', null, `Nei CSV ci sono più valori di code_model: ${list([...cms])}. Di solito il pacchetto descrive un solo modello.`, { extra: true });
 
+    /* 10. colori ed età secondo le linee guida (tutta verifica aggiuntiva) */
+    const s10 = sec('carg', 'Colori, trasparenza ed età', 'Verifica aggiuntiva dalle linee guida ISPRA: colore delle faglie per tipo (Tabella 5), colore di superfici e unità per età o tipo di roccia (Tabella 2), valori di color_tone, ordine delle età.');
+    const C = D.carg, X = { extra: true };
+    if (C) {
+      const A = C.ages, ageOf = v => isNA(v) ? null : A[String(v).trim().toUpperCase()] || null;
+      const nm = c => D.labels[c] ? D.labels[c][0] : c;
+      const colOf = v => intLike(v || '') ? Number(v) : null;
+      const rock = n => C.igneous.includes(n) ? 'igneous' : C.metamorphic.includes(n) ? 'metamorphic' : null;
+      const ids = rows => rows.map(o => o.id).filter(Boolean);
+      const ex = (arr, f, k = 4) => arr.slice(0, k).map(f).join('; ') + (arr.length > k ? `; e altre ${arr.length - k}` : '');
+      // faglie: colore dal tipo (Tabella 5)
+      const nf = 'main_fault_attributes.csv', tf = T[nf];
+      if (tf && tf.H.includes('type_fault') && tf.H.includes('color_fault')) {
+        const bad = tf.rows.map(o => ({ o, want: C.fault[String(o.type_fault || '').trim().toUpperCase()], got: colOf(o.color_fault) })).filter(x => x.want && x.got !== x.want);
+        if (bad.length) add(s10, 'warn', nf, `color_fault non coerente con type_fault in ${bad.length} ${bad.length === 1 ? 'faglia' : 'faglie'}: ${ex(bad, x => `${x.o.id} è ${x.o.type_fault}, colore atteso ${x.want} (${C.kinematics[x.want]}), trovato ${isNA(x.o.color_fault) ? 'vuoto' : x.o.color_fault}`)}. Tabella 5 delle linee guida.`, { extra: true, kind: 'color', ids: ids(bad.map(x => x.o)), fix: { cells: [nf, 'color_fault', bad.map(x => [x.o._line, String(x.want)])] } });
+        else if (tf.rows.length) add(s10, 'ok', nf, 'Colori delle faglie coerenti con il tipo (Tabella 5)', X);
+      }
+      // superfici e unità: colore per età o per tipo di roccia, color_tone per rango, ordine delle età
+      const tone = (n, ranks) => { const s = new Set(); ranks.forEach(r => (C.tones[r] || []).forEach(t => s.add(t))); return [...s].sort((a, b) => b - a); };
+      const spec = [
+        ['main_horizon_attributes.csv', 'color_surface', 'age_min_surface', 'age_max_surface', null, 'superficie', 'superfici'],
+        ['main_unit_attributes.csv', 'color_unit', 'age_low', 'age_up', 'type_lithology_main', 'unità', 'unità']
+      ];
+      for (const [n, cc, older, younger, lith, one, many] of spec) {
+        const t = T[n]; if (!t || !t.H.includes(cc)) continue;
+        const wrongCol = [], wrongRock = [], wrongTone = [], inverted = [];
+        for (const o of t.rows) {
+          const a = ageOf(o[older]), b = ageOf(o[younger]), col = colOf(o[cc]);
+          if (a && b && a.b < b.b && a.t < b.t) inverted.push(o);
+          if (col === null) continue;
+          const rk = rock(col);
+          let ranks = [];
+          if (rk) {
+            ranks = ['rock'];
+            // litologia dell'unità; per una superficie, quella delle unità sopra e sotto
+            const U = T['main_unit_attributes.csv'], uRow = id => U && U.rows.find(r => r.id === id);
+            const ls = (lith ? [o[lith]] : [o.id_ref_unit_up, o.id_ref_unit_down].map(uRow).filter(Boolean).map(r => r.type_lithology_main)).filter(v => !isNA(v)).map(v => String(v).trim().toUpperCase());
+            if (ls.length && !ls.some(l => (rk === 'igneous' ? C.igneousLith : C.metamorphicLith).test(l))) wrongRock.push({ o, col, rk, l: ls.join(' / ') });
+          } else if (a || b) {
+            const s = [a, b].filter(Boolean), base = Math.max(...s.map(z => z.b)), top = Math.min(...s.map(z => z.t));
+            const ok = Object.entries(A).filter(([, z]) => z.c && z.b > top && z.t < base);
+            const hit = ok.filter(([, z]) => z.c === col);
+            if (!hit.length) {
+              // colore suggerito: quello del codice più preciso fra le due età
+              const pick = [o[younger], o[older]].map(v => v && String(v).trim().toUpperCase()).find(v => A[v] && A[v].c);
+              wrongCol.push({ o, col, sug: pick ? [A[pick].c, pick] : null });
+              ranks = Object.values(A).filter(z => z.c === col).map(z => z.r);
+            } else ranks = hit.map(([, z]) => z.r);
+          }
+          if (t.H.includes('color_tone') && ranks.length) {
+            const rs = ranks.flatMap(r => r === 'OA' ? ['O', 'A'] : [r]), ok = tone(n, rs), v = o.color_tone;
+            if (!isNA(v) && !(intLike(v) && ok.includes(Number(v)))) wrongTone.push({ o, ok, v });
+          }
+        }
+        const lab = x => `${x.o.id} (${x.o[older] || '–'}–${x.o[younger] || '–'})`;
+        if (wrongCol.length) add(s10, 'warn', n, `${cc} non corrisponde all'età in ${wrongCol.length} ${wrongCol.length === 1 ? one : many}: ${ex(wrongCol, x => `${lab(x)} ha ${x.col}${x.sug ? `, per ${nm(x.sug[1])} il colore è ${x.sug[0]}` : ''}`)}. Il colore va scelto in base all'età (Tabella 2) o fra quelli delle rocce plutoniche, vulcaniche (79–82) e metamorfiche (84, 86, 87, 90).`, { extra: true, kind: 'color', ids: ids(wrongCol.map(x => x.o)) });
+        if (wrongRock.length) add(s10, 'warn', n, `Colore da roccia ${wrongRock[0].rk === 'igneous' ? 'plutonica o vulcanica' : 'metamorfica'} con una litologia di altro tipo in ${wrongRock.length} ${wrongRock.length === 1 ? one : many}: ${ex(wrongRock, x => `${x.o.id} ha ${x.col} e litologia ${x.l}${lith ? "" : " (unità sopra e sotto)"}`)}. I colori 79–82 sono per rocce ignee (RI, RV), 84–90 per rocce metamorfiche (RM).`, { extra: true, kind: 'color', ids: ids(wrongRock.map(x => x.o)) });
+        if (wrongTone.length) add(s10, 'warn', n, `color_tone non ammesso in ${wrongTone.length} ${wrongTone.length === 1 ? one : many}: ${ex(wrongTone, x => `${x.o.id} ha ${x.v}, ammessi ${x.ok.join(', ')}`)}. Per un colore di periodo si usa solo 100, di epoca 100/70/50, di età-piano 100/70/50/30/10; per le rocce plutoniche, vulcaniche e metamorfiche solo 100.${wrongTone.some(x => String(x.v).trim() === '1') ? ' Il valore 1 non è previsto: se intendevi "opaco", è 100.' : ''}`, { extra: true, ids: ids(wrongTone.map(x => x.o)) });
+        if (inverted.length) add(s10, 'warn', n, `Età invertite in ${inverted.length} ${inverted.length === 1 ? one : many}: ${ex(inverted, x => `${x.id}: ${older} ${x[older]} è più recente di ${younger} ${x[younger]}`)}. ${older} è l'età più antica, ${younger} la più recente.`, { extra: true, ids: ids(inverted) });
+        if (!wrongCol.length && !wrongRock.length && !wrongTone.length && !inverted.length && t.rows.length) add(s10, 'ok', n, 'Colori, color_tone ed età coerenti con le linee guida', X);
+      }
+      const tones = 'main_fault_attributes.csv';
+      if (T[tones] && T[tones].H.includes('color_tone')) { const b = T[tones].rows.filter(o => !isNA(o.color_tone) && !(intLike(o.color_tone) && [100, 70, 50, 30, 10, 0].includes(Number(o.color_tone)))); if (b.length) add(s10, 'warn', tones, `color_tone non ammesso in ${b.length} faglie (${list(b.map(o => o.id + ': ' + o.color_tone))}): i valori previsti sono 100, 70, 50, 30, 10 e 0.${b.some(o => String(o.color_tone).trim() === '1') ? ' Se intendevi "opaco", è 100.' : ''}`, { extra: true, ids: ids(b) }); }
+    }
+
+    /* 11. caricamento nel visualizzatore Geo-IT3D (verifica aggiuntiva, dal codice del visualizzatore) */
+    const s11 = sec('geoit3d', 'Caricamento in Geo-IT3D', 'Verifica aggiuntiva ricavata dal codice del visualizzatore: struttura dello ZIP, intestazioni GOCAD, CSV e codici scritti esattamente come li cerca Geo-IT3D.');
+    const BL = { extra: true, block: true };
+    {
+      // ZIP: Geo-IT3D estrae l'archivio e cerca i file nella radice
+      const zipped = REQUIRED.map(n => byName[n]).filter(f => f && f.zip);
+      const inDir = zipped.filter(f => /[\\/]/.test(f.path));
+      if (inDir.length) { const dir = inDir[0].path.replace(/[\\/][^\\/]*$/, ''); add(s11, 'warn', null, `Nello ZIP i file stanno nella cartella '${dir}/': Geo-IT3D li cerca solo nella radice dello ZIP e il caricamento si ferma. Il pacchetto corretto li mette nella radice.`, Object.assign({ fix: { zipRoot: true } }, BL)); }
+      else if (zipped.length) add(s11, 'ok', null, 'I file stanno nella radice dello ZIP', X);
+      else add(s11, 'ok', null, "Caricato da una cartella: quando crei lo ZIP metti i file nella radice, non dentro una cartella (o scarica il pacchetto corretto, che è già fatto così).", X);
+      // CSV: l'ID dev'essere la prima colonna, niente virgolette
+      const csvs = Object.keys(CSV).concat(Object.keys(OPTIONAL)).filter(n => txt[n]);
+      for (const n of csvs) {
+        const text = txt[n].text.replace(/^\ufeff/, ''), first = (text.split('\n')[0] || '').split(',')[0].trim();
+        if (first !== 'id') add(s11, 'warn', n, `La prima colonna è '${first}': Geo-IT3D usa la prima colonna come ID e non troverebbe gli attributi. Metti 'id' per prima.`, BL);
+        if (text.includes('"')) {
+          const p = parseCSV(text, ','), withSep = p.rows.some(r => r.some(v => /[,\n"]/.test(v)));
+          add(s11, 'warn', n, withSep ? 'Ci sono campi fra virgolette che contengono virgole: Geo-IT3D legge i CSV senza interpretare le virgolette, quindi le colonne si spostano. Togli le virgole da quei testi.' : 'Ci sono valori fra virgolette: Geo-IT3D legge le virgolette come parte del valore, e i codici non vengono riconosciuti.', withSep ? BL : { extra: true, block: true, fix: { unquote: n } });
+        }
+      }
+      // GOCAD: intestazione come la legge il parser del visualizzatore
+      for (const n of ['dem.ts', 'faults.ts', 'horizons.ts', 'units.ts']) {
+        if (!txt[n]) continue;
+        const text = txt[n].text, lines = text.split('\n'), probs = [], parts = [], fixable = [];
+        if (/\r/.test(text)) { probs.push('fine riga CRLF: il nome dell\'oggetto verrebbe letto con un carattere in più'); fixable.push(1); }
+        if (/^\s*GOCAD\s+TSolid/m.test(text)) probs.push('oggetti GOCAD TSolid (tetraedri): Geo-IT3D legge solo superfici TSurf con TRGL');
+        let obj = null, inH = false;
+        const objs = [];
+        lines.forEach((raw, k) => {
+          const l = raw.replace(/\r$/, ''), s = l.trim();
+          if (/^GOCAD\s/.test(s)) { obj = { line: k + 1, hdr: false, tface: 0, name: null }; objs.push(obj); inH = false; return; }
+          if (!obj) return;
+          if (/^HEADER\s*\{/.test(s)) { obj.hdr = true; inH = true; if (s.replace(/^HEADER\s*\{/, '').trim()) { probs.push(`riga ${k + 1}: l'intestazione deve andare a capo dopo 'HEADER {'`); } return; }
+          if (inH) {
+            // il parser di Geo-IT3D smette di leggere alla riga che contiene '}': se c'è anche il nome, il nome si perde
+            if (s.includes('}')) { inH = false; if (/name\s*:/.test(s)) { probs.push(`riga ${k + 1}: il nome e la '}' sono sulla stessa riga, il nome non verrebbe letto`); fixable.push(1); } return; }
+            if (s === '' || s.startsWith('#')) return;
+            const nc = (l.match(/:/g) || []).length;
+            if (nc !== 1) probs.push(`riga ${k + 1}: nell'intestazione ogni riga deve avere un solo ':' ('${s.slice(0, 40)}')`);
+            else if (/^\s*name\s*:/.test(l) && l !== 'name:' + l.split(':')[1].trim()) { probs.push(`riga ${k + 1}: '${s}' ha spazi intorno al nome, che Geo-IT3D legge come parte dell'ID`); fixable.push(1); }
+            return;
+          }
+          if (/^TFACE\b/.test(s)) obj.tface++;
+        });
+        const noHdr = objs.filter(o => !o.hdr);
+        if (noHdr.length) probs.push(`${noHdr.length} oggetti senza blocco 'HEADER { … }' (es. riga ${noHdr[0].line})`);
+        if (probs.length) add(s11, 'warn', n, `Il caricamento si fermerebbe: ${probs.slice(0, 4).join('; ')}${probs.length > 4 ? ` e altri ${probs.length - 4}` : ''}.`, fixable.length === probs.length ? Object.assign({ fix: { tshdr: n } }, BL) : BL);
+        const multi = objs.filter(o => o.tface > 1);
+        if (multi.length) parts.push(`${multi.length} oggetti hanno più blocchi TFACE: Geo-IT3D importa solo il primo, il resto della superficie non si vede`);
+        if (n === 'dem.ts' && objs.length > 1) parts.push(`ci sono ${objs.length} oggetti: Geo-IT3D usa solo il primo come topografia`);
+        if (parts.length) add(s11, 'warn', n, parts.join('; ') + '.', X);
+        if (!probs.length && !parts.length) add(s11, 'ok', n, 'Intestazioni GOCAD leggibili da Geo-IT3D', X);
+      }
+      // codici: Geo-IT3D li cerca scritti esattamente come nella codelist (maiuscole, spazi, zeri)
+      for (const [n, cols] of Object.entries(CODES)) {
+        const t = T[n]; if (!t) continue;
+        for (const c of cols) {
+          const dom = D.domains[c]; if (!dom || !t.H.includes(c)) continue;
+          const isColor = c.startsWith('color_'), canon = new Map(dom.map(x => [isColor ? String(parseInt(x, 10)) : x.trim().toLowerCase(), isColor ? String(parseInt(x, 10)) : x.trim()]));
+          const m = {};
+          t.rows.forEach(o => { const v = o[c]; if (isNA(v)) return; const key = isColor ? (intLike(v) ? String(Number(v)) : null) : v.trim().toLowerCase(); const k = key && canon.get(key); if (k && k !== v) m[v] = k; });
+          const u = Object.keys(m);
+          if (u.length) add(s11, 'warn', n, `Colonna '${c}': ${u.length} codici scritti in modo diverso dalla codelist (${u.slice(0, 4).map(v => `'${v}' → '${m[v]}'`).join(', ')}${u.length > 4 ? ' e altri' : ''}). Il notebook li accetta, ma Geo-IT3D cerca il codice esatto e lascerebbe il campo vuoto.`, { extra: true, fix: { replace: [n, c, m] } });
+        }
+      }
+      // descriptor: Geo-IT3D mostra description.it e description.en
+      const j = R.descriptor;
+      if (j && j.description && typeof j.description === 'object' && !Array.isArray(j.description) && !('it' in j.description) && !('en' in j.description)) add(s11, 'warn', 'descriptor.json', `description non ha le chiavi 'it' o 'en': Geo-IT3D mostra solo quelle (es. {"it": "…", "en": "…"}).`, X);
+      // file facoltativi dei parametri delle unità
+      const na = 'main_unit_additional_attributes.csv', nc = 'main_unit_additional_attributes_coordinates.csv';
+      if (txt[na] || txt[nc]) {
+        if (!txt[na] || !txt[nc]) add(s11, 'warn', txt[na] ? na : nc, `Manca ${txt[na] ? nc : na}: Geo-IT3D usa i punti di misura solo se ci sono entrambi i file.`, X);
+        const rd = n => { if (!txt[n]) return null; const p = parseCSV(txt[n].text.replace(/^\ufeff/, ''), ','), H = (p.rows[0] || []).map(h => h.trim()); return { H, rows: p.rows.slice(1).filter(r => !(r.length === 1 && r[0] === '')).map((r, i) => { const o = { _line: p.lines[i + 1] }; H.forEach((h, k) => o[h] = r[k]); return o; }) }; };
+        const ta = rd(na), tc = rd(nc);
+        for (const [n, t] of [[na, ta], [nc, tc]]) { if (!t) continue; const miss = OPTIONAL[n].filter(c => !t.H.includes(c)); if (miss.length) add(s11, 'warn', n, `Colonne mancanti: ${miss.join(', ')}. Geo-IT3D si fermerebbe leggendo i punti.`, BL); }
+        if (ta && tc && tc.H.includes('elm_number') && ta.H.includes('elm_number')) {
+          const have = new Set(ta.rows.map(o => o.id + '|' + o.elm_number));
+          const orphan = tc.rows.filter(o => !have.has(o.id + '|' + o.elm_number));
+          if (orphan.length) add(s11, 'warn', nc, `${orphan.length} punti senza valori in ${na} (${list(orphan.map(o => o.id + ' n. ' + o.elm_number))}): Geo-IT3D si fermerebbe.`, Object.assign({ ids: [...new Set(orphan.map(o => o.id))] }, BL));
+          const badXYZ = tc.rows.filter(o => ['elm_longitude', 'elm_latitude', 'elm_depth'].some(c => !num(o[c] || '')));
+          if (badXYZ.length) add(s11, 'warn', nc, `${badXYZ.length} punti con coordinate non numeriche o vuote (righe ${rowsTxt(badXYZ.map(o => o._line))}): Geo-IT3D si fermerebbe.`, BL);
+          const unk = [...new Set(tc.rows.concat(ta.rows).map(o => o.id).filter(v => unt && !unt.has(v)))];
+          if (unk.length) add(s11, 'warn', na, `ID di unità che non esistono in main_unit_attributes.csv: ${list(unk)}. Quei punti non verrebbero mostrati.`, X);
+          if (!orphan.length && !badXYZ.length) add(s11, 'ok', nc, `${tc.rows.length} punti di misura leggibili`, X);
+        }
+      }
+    }
+
     R.verdict = !REQUIRED.every(r => byName[r]) || R.stats.err ? 'err' : (R.stats.warn ? 'warn' : 'ok');
     R.names = byName;
     return R;
@@ -370,17 +529,36 @@
         if (rp.length) { const p = parseCSV(t, ','), H = p.rows[0]; rp.forEach(i => { const k = H.indexOf(i.fix.replace[1]), m = i.fix.replace[2]; p.rows.slice(1).forEach(r => { if (r[k] in m) r[k] = m[r[k]]; }); ch.push(Object.entries(m).map(([a, b]) => `${i.fix.replace[1]} '${a}' → '${b}'`).join(', ')); }); t = p.rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; }
         const dec = all.find(i => i.fix.decimals && i.fix.decimals[0] === n);
         if (dec) { const p = parseCSV(t, ','), H = p.rows[0]; const ks = dec.fix.decimals[1].map(c => H.indexOf(c)); p.rows.slice(1).forEach(r => ks.forEach(k => { if (/^[+-]?\d+$/.test((r[k] || '').trim())) r[k] = r[k].trim() + '.0'; })); t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('rigetti con decimale'); }
+        // celle singole (es. colore della faglia dal tipo): [file, colonna, [[riga, valore], …]]
+        const cl = all.filter(i => i.fix.cells && i.fix.cells[0] === n);
+        if (cl.length) { const p = parseCSV(t, ','), H = p.rows[0]; cl.forEach(i => { const k = H.indexOf(i.fix.cells[1]), at = new Map(i.fix.cells[2]); let c = 0; p.rows.forEach((r, j) => { if (j && k >= 0 && at.has(p.lines[j]) && r.length > k) { r[k] = at.get(p.lines[j]); c++; } }); if (c) ch.push(`${i.fix.cells[1]} corretto in ${c} ${c === 1 ? 'riga' : 'righe'}`); }); t = p.rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; }
+        // virgolette inutili: Geo-IT3D le leggerebbe come parte del valore
+        if (all.some(i => i.fix.unquote === n) && t.includes('"')) { const p = parseCSV(t, ','); if (!p.rows.some(r => r.some(v => /[,\n"]/.test(v)))) { t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('tolte le virgolette'); } }
+      }
+      // intestazioni GOCAD come le legge Geo-IT3D: 'name:ID' senza spazi, '}' su una riga a sé
+      if (n.endsWith('.ts') && all.some(i => i.fix.tshdr === n)) {
+        let inH = false, c = 0;
+        t = t.split('\n').map(l => {
+          const s = l.trim();
+          if (/^HEADER\s*\{\s*$/.test(s)) { inH = true; return l; }
+          if (!inH) return l;
+          if (s.includes('}')) { inH = false; if (/name\s*:/.test(s)) { c++; const kv = s.replace(/\}\s*$/, '').trim(); return kv.replace(/^name\s*:\s*/, 'name:') + '\n}'; } return l; }
+          if (/^name\s*:/.test(s)) { const v = 'name:' + s.replace(/^name\s*:\s*/, ''); if (v !== l) c++; return v; }
+          return l;
+        }).join('\n');
+        if (c) ch.push(`intestazioni GOCAD sistemate (${c})`);
       }
       if (n === 'descriptor.json') { const js = all.filter(i => i.fix.json); if (js.length) { try { const j = JSON.parse(t.replace(/^\ufeff/, '')); js.forEach(i => { j[i.fix.json[0]] = i.fix.json[1]; ch.push(`${i.fix.json[0]} = ${JSON.stringify(i.fix.json[1])}`); }); t = JSON.stringify(j, null, 2) + '\n'; } catch (e) { } } }
       if (ch.length) { out[n] = enc.encode(t); log.push(`${n}: ${ch.join(', ')}.`); }
     }
+    if (all.some(i => i.fix.zipRoot)) log.push('File spostati nella radice dello ZIP, dove li cerca Geo-IT3D.');
     return { files: out, log };
   }
 
   function report(R, meta) {
     const L = [], ico = { ok: '✅', warn: '⚠️', err: '❌' };
     L.push('VERIFICA PACCHETTO GEO-IT3D', '='.repeat(60), `Pacchetto: ${meta.name}`, `Data: ${meta.date}`, `Esito: ${R.verdict === 'ok' ? 'PRONTO' : R.verdict === 'warn' ? 'PRONTO CON AVVISI' : 'DA CORREGGERE'}`, `Errori: ${R.stats.err}   Avvisi: ${R.stats.warn}   Verifiche superate: ${R.stats.ok}`, '');
-    for (const s of R.sections) { L.push('-'.repeat(60), s.title.toUpperCase(), '-'.repeat(60)); for (const i of s.items) L.push(`${ico[i.level]} ${i.file ? i.file + ': ' : ''}${i.msg}${i.extra ? ' [verifica aggiuntiva]' : ''}`); L.push(''); }
+    for (const s of R.sections) { L.push('-'.repeat(60), s.title.toUpperCase(), '-'.repeat(60)); for (const i of s.items) L.push(`${ico[i.level]} ${i.file ? i.file + ': ' : ''}${i.msg}${i.extra ? ' [verifica aggiuntiva]' : ''}${i.block ? ' [blocca il caricamento in Geo-IT3D]' : ''}`); L.push(''); }
     L.push('Le voci [verifica aggiuntiva] non fanno parte di check-GeoIT3D-model: sono consigli.');
     return L.join('\n');
   }
@@ -391,6 +569,6 @@
     return o;
   }
 
-  const API = { validate, fix, report, templates, parseTS, parseCSV, decode, base, lev, REQUIRED, CSV, CODES, BOOL, IDS, DESCRIPTOR };
+  const API = { validate, fix, report, templates, parseTS, parseCSV, decode, base, lev, REQUIRED, OPTIONAL, CSV, CODES, BOOL, IDS, DESCRIPTOR };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.GeoCheck = API;
 })(typeof self !== 'undefined' ? self : this);
