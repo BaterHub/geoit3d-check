@@ -1,4 +1,4 @@
-# Geo-IT3D Check
+# Geo-IT3D Model Check
 
 Strumento web per verificare e correggere i pacchetti di file destinati al visualizzatore **Geo-IT3D**
 (dem.ts, faults.ts, horizons.ts, units.ts, descriptor.json e i 6 CSV di attributi).

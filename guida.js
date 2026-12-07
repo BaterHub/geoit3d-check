@@ -1,0 +1,174 @@
+/* Aiuto per chi costruisce un modello: glossario CARG, guida interattiva (come in CARG-Gate)
+   e avanzamento dei passi della sezione "Come si costruisce un modello".
+   Caricato prima di app.js: glossTerm e glossLink servono anche lì. */
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const store = {
+    get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* modalità privata */ } }
+  };
+
+  /* ---------- glossario CARG ---------- */
+  const GL = window.GEO_GLOSS || null;
+  const glossTerm = code => (GL && GL.codes[code]) || null;
+  const glossLink = (term, text) => GL ? `<a class="gl" href="${esc(GL.url + encodeURIComponent(term))}" data-gl="${esc(term)}">${esc(text || term)}</a>` : esc(text || term);
+  window.glossTerm = glossTerm; window.glossLink = glossLink;
+
+  // le voci della guida scritte come <a data-gl="Faglia">faglia</a> prendono il link
+  const linkTerms = () => document.querySelectorAll('[data-gl]:not([href])').forEach(a => { if (GL) a.href = GL.url + encodeURIComponent(a.dataset.gl); a.classList.add('gl'); });
+
+  let pop = null;
+  const closePop = () => { if (pop) { pop.remove(); pop = null; } };
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a.gl[data-gl]');
+    if (!a) { if (pop && !e.target.closest('.glpop')) closePop(); return; }
+    if (e.ctrlKey || e.metaKey || e.shiftKey || !GL) return;
+    e.preventDefault(); closePop();
+    const t = a.dataset.gl, def = GL.terms[t];
+    pop = document.createElement('div'); pop.className = 'glpop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Glossario CARG: ' + t);
+    pop.innerHTML = `<div class="glpop-h"><small>Glossario CARG</small><button type="button" aria-label="Chiudi">×</button></div><b>${esc(t)}</b><p>${def ? esc(def) : 'Definizione disponibile nel Glossario 3.0 del Progetto CARG.'}</p><a href="${esc(a.href)}" target="_blank" rel="noopener">Apri la voce nel glossario</a>`;
+    document.body.appendChild(pop);
+    const r = a.getBoundingClientRect(), w = Math.min(360, innerWidth - 24);
+    pop.style.width = w + 'px';
+    pop.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px';
+    const h = pop.offsetHeight, below = r.bottom + 8 + h < innerHeight;
+    pop.style.top = (below ? r.bottom + 8 : Math.max(12, r.top - h - 8)) + 'px';
+    pop.querySelector('button').addEventListener('click', closePop);
+    pop.querySelector('a').focus({ preventScroll: true });
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop) closePop(); });
+  addEventListener('scroll', closePop, { passive: true });
+
+  /* ---------- passi della guida: spunte salvate nel browser ---------- */
+  function initPath() {
+    const box = $('#percorso'); if (!box) return;
+    const items = [...box.querySelectorAll('li[data-k]')];
+    const done = new Set((store.get('gi3d-passi') || '').split(',').filter(Boolean));
+    const sync = () => {
+      items.forEach(li => { const on = done.has(li.dataset.k); li.classList.toggle('fatto', on); const c = li.querySelector('.p-ok input'); if (c) c.checked = on; });
+      const n = items.filter(li => done.has(li.dataset.k)).length, bar = $('#percorsoBar');
+      if (bar) { bar.style.setProperty('--p', (100 * n / items.length) + '%'); bar.querySelector('span').textContent = n ? `${n} di ${items.length} passi fatti` : `${items.length} passi`; }
+    };
+    box.addEventListener('change', e => {
+      const c = e.target.closest('.p-ok input'); if (!c) return;
+      const k = c.closest('li').dataset.k; c.checked ? done.add(k) : done.delete(k);
+      store.set('gi3d-passi', [...done].join(',')); sync();
+      // passo fatto: apre il successivo
+      if (c.checked) { const i = items.indexOf(c.closest('li')), nx = items[i + 1]; c.closest('li').querySelector('details').open = false; if (nx && !done.has(nx.dataset.k)) nx.querySelector('details').open = true; }
+    });
+    const reset = $('#percorsoReset'); if (reset) reset.addEventListener('click', () => { done.clear(); store.set('gi3d-passi', ''); sync(); items.forEach((li, i) => { li.querySelector('details').open = i === 0; }); });
+    sync();
+    const first = items.find(li => !done.has(li.dataset.k)); if (first) first.querySelector('details').open = true;
+  }
+
+  /* ---------- guida interattiva ---------- */
+  const visible = el => el && el.offsetParent !== null && !el.closest('[hidden]');
+
+  // passi: [selettore o null, titolo, testo]; i passi con elemento non visibile si saltano
+  const TOURS = {
+    intro: {
+      key: 'gi3d-guida-v2',
+      steps: [
+        [null, 'Benvenuto in Geo-IT3D Model Check', 'Lo strumento controlla il pacchetto di un modello geologico 3D prima della consegna alla Banca Dati CARG e del caricamento in Geo-IT3D. Tutto avviene nel tuo browser: nessun file viene inviato. La guida dura pochi passi e puoi riaprirla quando vuoi con il pulsante <span class="tour-chip">?</span>.'],
+        ['#askDemo', 'Vuoi vedere un esempio?', 'Se non hai ancora un pacchetto, fai verificare un modello di test con errori voluti: vedi subito come funzionano verifica, correzioni e anteprima 3D.'],
+        ['#demoNote', 'Stai guardando l\'esempio', 'È un modello di test con errori voluti. Quando vuoi, carichi il tuo modello da qui.'],
+        ['#vhead', 'L\'esito', 'Il pacchetto è conforme quando non ha errori; gli avvisi sono ammessi. Se Geo-IT3D non riuscirebbe a caricarlo, l\'esito lo dice anche quando il pacchetto è conforme alle regole del validatore.'],
+        ['#plan', 'Cosa fare adesso', 'Qui trovi cosa si corregge da solo, cosa va corretto a mano e perché, e quando ricaricare il pacchetto. Le correzioni automatiche si applicano con un clic.'],
+        ['#filt', 'I problemi, uno per uno', 'Filtra per gravità e scegli se vederli per sezione o per oggetto. Ogni sezione rimanda al paragrafo delle linee guida.'],
+        ['#stage', 'L\'anteprima 3D', 'Clic sinistro: informazioni e problemi della geometria. Sinistro tenuto premuto: sposti il modello. Destro tenuto premuto: lo ruoti. Rotella: zoom.'],
+        ['#guida', 'Come si costruisce un modello', 'Se è il tuo primo modello, parti da qui: otto passi, dal modello concettuale alla consegna, con i rimandi al Quaderno 15, alle linee guida e al Glossario CARG.'],
+        ['#drop', 'Ora carica il tuo modello', 'Trascina qui la cartella o lo ZIP del tuo modello, oppure sceglilo con i pulsanti: in pochi secondi vedi cosa manca, cosa è sbagliato e come correggerlo.'],
+        ['#helpBtn', 'Riapri la guida', 'La guida si riapre in qualsiasi momento con questo pulsante.']
+      ]
+    },
+    esito: {
+      key: 'gi3d-guida-esito-v2',
+      steps: [
+        ['#stepper', 'A che punto sei', 'Tre passi: carica, correggi, scarica. Qui vedi quante correzioni sono automatiche e quante richiedono una tua decisione.'],
+        ['#vhead', 'L\'esito del tuo modello', 'Il pacchetto è conforme quando non ha errori; gli avvisi sono ammessi.'],
+        ['#plan', 'Cosa fare adesso', 'Prima applica le correzioni automatiche. Poi correggi a mano ciò che richiede una tua decisione, partendo dallo ZIP corretto scaricato qui, e ricarica il pacchetto: la verifica riparte da capo.'],
+        ['#filt', 'Il dettaglio', 'Ogni voce dice dove è il problema e come correggerlo. Per un codice non valido puoi scegliere quello giusto da una lista. Le voci «verifica aggiuntiva» sono controlli che il validatore ufficiale non fa.'],
+        ['.cm', 'Colori e linee guida', 'Confronta i colori del pacchetto con quelli attesi dalle linee guida (età, litologia, tipo di faglia) o evidenzia in magenta le geometrie con il colore sbagliato.'],
+        ['#dlRep', 'Il log', 'Il log riassume la verifica in un file di testo, da allegare alla consegna o da condividere.']
+      ]
+    }
+  };
+  let T = null;
+  function tour(name, force) {
+    const def = TOURS[name]; if (!def || T) return;
+    const steps = def.steps.filter(s => !s[0] || visible($(s[0])));
+    if (!steps.length) return;
+    store.set(def.key, '1');
+    const velo = document.createElement('div'), luce = document.createElement('div'), card = document.createElement('div');
+    velo.className = 'tour-velo'; luce.className = 'tour-luce'; card.className = 'tour-scheda';
+    card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-labelledby', 'tourT');
+    document.body.append(velo, luce, card);
+    const prevFocus = document.activeElement;
+    let i = 0;
+    const place = () => {
+      const s = steps[i], el = s[0] && $(s[0]);
+      const cw = Math.min(380, innerWidth - 24); card.style.width = cw + 'px';
+      if (!el) {
+        velo.classList.add('is-pieno'); luce.classList.add('is-spenta');
+        card.style.left = (innerWidth - cw) / 2 + 'px'; card.style.top = Math.max(12, (innerHeight - card.offsetHeight) / 2) + 'px'; return;
+      }
+      velo.classList.remove('is-pieno'); luce.classList.remove('is-spenta');
+      const r = el.getBoundingClientRect(), p = 8;
+      const top = Math.max(4, r.top - p), left = Math.max(4, r.left - p), bottom = Math.min(innerHeight - 4, r.bottom + p), right = Math.min(innerWidth - 4, r.right + p);
+      Object.assign(luce.style, { top: top + 'px', left: left + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px' });
+      const ch = card.offsetHeight, gap = 14;
+      let y = bottom + gap + ch < innerHeight ? bottom + gap : top - gap - ch >= 0 ? top - gap - ch : innerHeight - ch - 12;
+      let x = Math.max(12, Math.min(left, innerWidth - cw - 12));
+      // elemento grande: scheda dentro il riquadro, in basso
+      if (y < 0 || (y > top && y < bottom)) { y = Math.max(12, bottom - ch - 12); x = Math.max(12, Math.min(right - cw - 12, innerWidth - cw - 12)); }
+      card.style.left = x + 'px'; card.style.top = y + 'px';
+    };
+    const show = n => {
+      i = n; const s = steps[i], el = s[0] && $(s[0]);
+      card.innerHTML = `<div class="tour-testa"><span class="tour-icona" aria-hidden="true">${i + 1}</span><span class="tour-passo">Passo ${i + 1} di ${steps.length}</span><button type="button" class="tour-chiudi" data-tour="salta" aria-label="Chiudi la guida" title="Chiudi (Esc)">×</button></div>
+        <h3 class="tour-titolo" id="tourT">${s[1]}</h3><p class="tour-testo">${s[2]}</p>
+        <div class="tour-piede"><div class="tour-punti" aria-hidden="true">${steps.map((_, j) => `<span class="${j < i ? 'is-fatto' : j === i ? 'is-attivo' : ''}"></span>`).join('')}</div>
+        ${i ? '<button type="button" class="tour-btn-secondario" data-tour="indietro">Indietro</button>' : ''}<button type="button" class="tour-btn-primario" data-tour="avanti">${i < steps.length - 1 ? 'Avanti' : 'Fine'}</button></div>`;
+      card.classList.remove('is-entrata'); void card.offsetWidth; card.classList.add('is-entrata');
+      if (el) {
+        const r = el.getBoundingClientRect();
+        // scroll immediato: il riquadro si sposta con la sua transizione, senza inseguire uno scroll animato
+        if (r.top < 70 || r.bottom > innerHeight - 20) el.scrollIntoView({ block: r.height > innerHeight * 0.6 ? 'start' : 'center', behavior: 'auto' });
+      }
+      place();
+      card.querySelector('[data-tour="avanti"]').focus({ preventScroll: true });
+    };
+    const end = () => {
+      [velo, luce, card].forEach(x => x.classList.add('is-uscita'));
+      setTimeout(() => [velo, luce, card].forEach(x => x.remove()), 220);
+      removeEventListener('resize', place); removeEventListener('scroll', place); document.removeEventListener('keydown', key, true);
+      T = null; if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true });
+    };
+    const next = () => i < steps.length - 1 ? show(i + 1) : end();
+    const key = e => {
+      if (e.key === 'Escape') { e.preventDefault(); end(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
+      else if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); show(i - 1); }
+      else if (e.key === 'Tab') { const b = [...card.querySelectorAll('button')], k = b.indexOf(document.activeElement); e.preventDefault(); b[(k + (e.shiftKey ? -1 : 1) + b.length) % b.length].focus(); }
+    };
+    card.addEventListener('click', e => { const a = e.target.closest('[data-tour]'); if (!a) return; const t = a.dataset.tour; if (t === 'avanti') next(); else if (t === 'indietro') show(i - 1); else end(); });
+    velo.addEventListener('click', e => e.stopPropagation());
+    addEventListener('resize', place); addEventListener('scroll', place, { passive: true }); document.addEventListener('keydown', key, true);
+    requestAnimationFrame(() => [velo, luce].forEach(x => x.classList.add('is-visibile')));
+    T = { end }; show(0);
+  }
+  // aperta da app.js quando compare il primo esito
+  window.guidaEsito = () => { if (!store.get(TOURS.esito.key)) setTimeout(() => tour('esito'), 900); };
+
+  function init() {
+    linkTerms(); initPath();
+    const b = $('#helpBtn');
+    // sul proprio modello la guida spiega l'esito; sull'esempio (o prima di caricare) fa il giro completo
+    if (b) b.addEventListener('click', () => tour(!$('#esito').hidden && $('#demoNote').hidden ? 'esito' : 'intro', true));
+    // prima visita: la guida parte da sola, se non c'è già altro in corso
+    if (!store.get(TOURS.intro.key) && !location.hash.slice(1)) setTimeout(() => { if (!document.querySelector('.tour-scheda') && $('#esito').hidden) tour('intro'); }, 1200);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

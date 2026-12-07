@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Geo-IT3D Check</title>
+<title>Geo-IT3D Model Check</title>
 <style>
 /* Stile allineato a CARG-Gate: Titillium Web, accento #3f87a6, striscia CARG a 5 colori, schede arrotondate, pulsanti a pillola.
    Fondo bianco e testata chiara come il portale; piè di pagina scuro con la striscia in alto.
@@ -246,12 +246,6 @@ footer .logos a:last-child img{height:60%}
 .tbl th,.tbl td{text-align:left;padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:top}
 .tbl th{position:sticky;top:0;background:var(--panel)}
 .tbl td:first-child{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;white-space:nowrap}
-.steps{counter-reset:s;list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:16px}
-.steps li{padding:12px 0 0 16px;border-left:2px solid var(--line);transition:border-color .2s}
-.steps li:hover{border-left-color:var(--accent)}
-.steps li::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:2.25rem;height:2.25rem;border-radius:.4rem;background:var(--c,var(--carg-4));color:var(--carg-ink);font-weight:700;font-size:1.125rem;margin-bottom:8px}
-.steps li:nth-child(1){--c:var(--carg-0)}.steps li:nth-child(2){--c:var(--carg-1)}.steps li:nth-child(3){--c:var(--carg-2)}.steps li:nth-child(4){--c:var(--carg-3)}.steps li:nth-child(5){--c:var(--carg-4)}
-.steps p{color:var(--mute);margin:4px 0 0;font-size:15px}
 footer{position:relative;background:radial-gradient(ellipse at top right,rgba(63,135,166,.14),transparent 55%),radial-gradient(ellipse at bottom left,rgba(63,135,166,.1),transparent 60%),#080b0f;color:rgba(255,255,255,.6);padding:34px 0 30px;font-size:14px;margin-top:0}
 footer::before{content:"";position:absolute;top:0;left:0;right:0;height:4px;background:var(--carg-striscia)}
 footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:14px 30px}
@@ -261,19 +255,114 @@ footer a:hover{color:#5fb0d0}
 footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radius:.25rem}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 20px;border-radius:var(--pill);font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50;max-width:90vw}
 .toast.on{opacity:1}
+header.top .help{flex:none;display:grid;place-items:center;width:40px;height:40px;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--bg);color:var(--ink);font:700 1.125rem/1 "Titillium Web",system-ui,sans-serif;cursor:pointer;transition:border-color .2s,background .2s}
+header.top .help:hover{border-color:var(--accent);background:var(--accent-soft)}
+.pbar{position:relative;display:flex;align-items:center;gap:12px;margin:18px 0 14px;padding:0 0 10px;font-size:14px;color:var(--mute)}
+.pbar::before,.pbar i{content:"";position:absolute;left:0;bottom:0;height:6px;border-radius:3px}
+.pbar::before{right:0;background:var(--line)}
+.pbar i{width:var(--p,0%);background:var(--accent);transition:width .3s}
+.pbar span{font-weight:600}
+.lnk{margin-left:auto;border:0;background:none;color:var(--accent-ink);font:inherit;font-size:14px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;padding:4px}
+.path{counter-reset:p;list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.path>li{position:relative;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);transition:border-color .2s,box-shadow .2s}
+.path>li:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.path>li:has(details[open]){box-shadow:var(--shadow);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.path summary{display:flex;align-items:center;gap:14px;padding:12px 110px 12px 14px;cursor:pointer;list-style:none;min-height:60px}
+.path summary::-webkit-details-marker{display:none}
+.path .pn{counter-increment:p;flex:none;display:grid;place-items:center;width:2.25rem;height:2.25rem;border-radius:.5rem;background:var(--c,var(--carg-4));color:var(--carg-ink);font-weight:700;font-size:1.125rem}
+.path .pn::before{content:counter(p)}
+.path>li:nth-child(5n+1){--c:var(--carg-0)}.path>li:nth-child(5n+2){--c:var(--carg-1)}.path>li:nth-child(5n+3){--c:var(--carg-2)}.path>li:nth-child(5n+4){--c:var(--carg-3)}.path>li:nth-child(5n+5){--c:var(--carg-4)}
+.path>li.fatto .pn{background:var(--ok);color:#fff}
+.path>li.fatto .pn::before{content:"✓"}
+.path .pt{display:flex;flex-direction:column}
+.path .pt b{font-size:1.125rem;line-height:1.25}
+.path .pt small{color:var(--mute);font-size:14px}
+.path>li.fatto .pt b{color:var(--mute)}
+.path .pc{padding:0 18px 14px 64px}
+.path .chk{margin:0 0 8px;padding:0 0 0 18px;display:grid;gap:6px}
+.path .chk li{max-width:80ch}
+.path .pref{margin:0;font-size:13.5px;color:var(--mute)}
+.path .pref::before{content:"Riferimenti: ";font-weight:600}
+.path .p-ok{position:absolute;top:18px;right:14px;display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mute);cursor:pointer}
+.path .p-ok input{width:18px;height:18px;accent-color:var(--ok)}
+a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-underline-offset:3px;cursor:help}
+.glpop{position:fixed;z-index:60;padding:12px 16px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--ink);box-shadow:0 1rem 2.5rem rgba(0,0,0,.22);font-size:14.5px}
+.glpop-h{display:flex;align-items:center;margin-bottom:2px}
+.glpop-h small{color:var(--mute);font-weight:600;letter-spacing:var(--ls-wide);text-transform:uppercase;font-size:11.5px}
+.glpop-h button{margin-left:auto;width:28px;height:28px;border:0;border-radius:50%;background:none;color:var(--mute);font-size:18px;cursor:pointer}
+.glpop-h button:hover{background:var(--accent-soft);color:var(--ink)}
+.glpop b{display:block;font-size:1.0625rem;margin-bottom:4px}
+.glpop p{margin:0 0 8px;max-height:40vh;overflow:auto}
+.tour-velo{position:fixed;inset:0;z-index:2000;background:transparent;transition:background .3s ease}
+.tour-velo.is-pieno{background:rgba(14,22,30,.55)}
+.tour-luce{position:fixed;z-index:2001;pointer-events:none;border-radius:14px;box-shadow:0 0 0 9999px rgba(14,22,30,.55),0 0 0 3px rgba(255,255,255,.9),0 0 2.5rem rgba(95,176,208,.55);opacity:0;transition:top .45s cubic-bezier(.2,.8,.2,1),left .45s cubic-bezier(.2,.8,.2,1),width .45s cubic-bezier(.2,.8,.2,1),height .45s cubic-bezier(.2,.8,.2,1),opacity .3s ease}
+.tour-luce.is-visibile{opacity:1}
+.tour-luce.is-spenta{opacity:0}
+.tour-velo.is-uscita,.tour-luce.is-uscita,.tour-scheda.is-uscita{opacity:0!important;transition:opacity .22s ease}
+.tour-scheda{position:fixed;z-index:2002;padding:1.1rem 1.2rem 1rem;border:1px solid color-mix(in srgb,var(--bg) 60%,transparent);border-radius:1.25rem;background:color-mix(in srgb,var(--bg) 96%,transparent);color:var(--ink);box-shadow:0 1.5rem 3.5rem rgba(0,0,0,.3);-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%);transition:top .45s cubic-bezier(.2,.8,.2,1),left .45s cubic-bezier(.2,.8,.2,1)}
+.tour-scheda.is-entrata{animation:tour-entrata .35s cubic-bezier(.2,.8,.2,1)}
+@keyframes tour-entrata{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.tour-testa{display:flex;align-items:center;gap:.6rem;margin-bottom:.6rem}
+.tour-icona{display:grid;flex:none;place-items:center;width:2.25rem;height:2.25rem;border-radius:.75rem;background:linear-gradient(135deg,#1d4f66,#3f87a6 60%,#5aa39a);color:#fff;font-weight:700;font-size:1.05rem;box-shadow:0 .35rem .9rem rgba(29,79,102,.3)}
+.tour-passo{color:var(--mute);font-size:.8125rem;font-weight:600;letter-spacing:var(--ls-wide);text-transform:uppercase}
+.tour-chiudi{display:grid;place-items:center;width:2rem;height:2rem;margin-left:auto;padding:0;border:0;border-radius:50%;background:transparent;color:var(--mute);font-size:1.25rem;cursor:pointer}
+.tour-chiudi:hover{background:var(--accent-soft);color:var(--ink)}
+.tour-titolo{margin:0 0 .35rem;font-size:1.25rem;line-height:1.25}
+.tour-testo{margin:0;font-size:15px;line-height:1.5}
+.tour-piede{display:flex;align-items:center;gap:.5rem;margin-top:1rem}
+.tour-punti{display:flex;flex:1 1 auto;gap:.3rem;min-width:0;margin-right:auto}
+.tour-punti>span{flex:0 1 .45rem;min-width:.2rem;height:.45rem;border-radius:1rem;background:var(--line);transition:flex-basis .25s ease,background .25s ease}
+.tour-punti>span.is-fatto{background:color-mix(in srgb,var(--accent) 45%,#fff)}
+.tour-punti>span.is-attivo{flex:0 0 1.3rem;background:var(--accent)}
+.tour-btn-primario,.tour-btn-secondario{display:inline-flex;flex:none;align-items:center;padding:.45rem 1rem;border-radius:2rem;font:600 15px "Titillium Web",system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+.tour-btn-primario{border:0;background:light-dark(#1b1f24,#e8ecf1);color:var(--bg)}
+.tour-btn-primario:hover{background:var(--accent);color:#fff}
+.tour-btn-secondario{border:1px solid var(--line);background:transparent;color:var(--ink)}
+.tour-btn-secondario:hover{border-color:var(--accent)}
+.tour-chip{display:inline-grid;place-items:center;width:1.4em;height:1.4em;border:1px solid var(--line);border-radius:50%;background:var(--bg);font-weight:700;font-size:.9em;vertical-align:.05em}
+.tour-scheda button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.tour-luce,.tour-scheda{transition:none}.tour-scheda.is-entrata{animation:none}}
+@media(max-width:600px){.path summary{padding-right:14px;flex-wrap:wrap}.path .p-ok{position:static;padding:0 18px 12px 64px}.path .pc{padding-left:18px}}
+.ask{width:100%;padding:12px 14px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:.75rem;background:var(--accent-soft);text-align:left}
+.ask p{margin:0 0 8px;font-size:15px}
+.ask .row{justify-content:flex-start}
+.demo-note{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;margin:0 0 18px;padding:14px 18px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-left:6px solid var(--accent);border-radius:var(--r);background:var(--accent-soft)}
+.demo-note>div:first-child{flex:1 1 420px}
+.demo-note .row{display:flex;flex-wrap:wrap;gap:8px}
+.plan{display:grid;gap:10px}
+.plan section{border:1px solid var(--line);border-left:5px solid var(--c,var(--line));border-radius:.75rem;padding:10px 14px;background:var(--bg)}
+.plan h4{margin:0 0 4px;font-size:1.0625rem;display:flex;align-items:center;gap:8px}
+.plan h4 b{display:inline-grid;place-items:center;min-width:1.6rem;height:1.6rem;padding:0 .4rem;border-radius:1rem;background:var(--c,var(--panel));color:#fff;font-size:13px}
+.plan p{margin:0 0 6px;font-size:14.5px;color:var(--mute)}
+.plan ul{margin:0 0 8px;padding-left:18px;font-size:14px;display:grid;gap:3px}
+.plan li small{color:var(--mute)}
+.plan .btn{width:100%;justify-content:flex-start}
+.plan .lnk{margin:0;padding:0}
+.plan details summary{cursor:pointer;font-size:14px;color:var(--accent-ink)}
+.actions .more{display:flex;flex-wrap:wrap;gap:8px}
+.actions .more .btn{width:auto;flex:1 1 140px}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:16px;margin-top:14px}
+.res>div{border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;background:var(--bg)}
+.res h3{font-size:1.0625rem;margin-bottom:8px}
+.res ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.res li{display:flex;flex-direction:column;line-height:1.3}
+.res li small{color:var(--mute);font-size:13.5px}
+.totop{position:fixed;right:18px;bottom:18px;z-index:30;display:grid;place-items:center;width:46px;height:46px;border:1px solid var(--line);border-radius:50%;background:var(--bg);color:var(--ink);box-shadow:0 .5rem 1.5rem rgba(0,0,0,.18);cursor:pointer;transition:border-color .2s,opacity .2s}
+.totop:hover{border-color:var(--accent);color:var(--accent-ink)}
 [hidden]{display:none!important}
 @media(max-width:900px){.hero .grid,.verdict{grid-template-columns:minmax(0,1fr)}.view3d{grid-template-columns:minmax(0,1fr)}.side{border-left:0;border-top:1px solid var(--line);height:auto;min-height:0;overflow:visible}}
-@media(max-width:1100px){header.top .gi span{display:none}}
+@media(max-width:1440px){.brand small{display:none}}@media(max-width:1500px){header.top .gi span{display:none}}@media(max-width:1150px){header.top .gi{display:none}}
 @media(max-width:760px){.stepper{grid-template-columns:minmax(0,1fr)}.seg{margin-left:0}.brand small{display:none}header.top nav a{padding:0 .7rem}header.top nav a[aria-current]::before{left:.7rem;right:.7rem}}
-@media(max-width:600px){header.top .gi{display:none}.stage:has(.info:not([hidden])) .hint{display:none}.counts b{font-size:2rem}.lookup{grid-template-columns:minmax(0,1fr)}.stage{height:62vh}.info{top:auto;bottom:10px;left:10px;right:10px;width:auto;max-height:58%}}
+@media(max-width:600px){header.top .help{order:1;width:36px;height:36px}header.top nav{order:2;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}header.top nav a{padding:0 .55rem;font-size:15px;white-space:nowrap}header.top nav a[aria-current]::before{left:.55rem;right:.55rem}.brand b{font-size:1.25rem}header.top .gi{display:none}.stage:has(.info:not([hidden])) .hint{display:none}.counts b{font-size:2rem}.lookup{grid-template-columns:minmax(0,1fr)}.stage{height:62vh}.info{top:auto;bottom:10px;left:10px;right:10px;width:auto;max-height:58%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#verifica"><svg viewBox="0 0 30 26" aria-hidden="true"><path d="M2 9 15 2l13 7-13 7z" fill="#c6d99e"/><path d="M2 9v8l13 7v-8z" fill="#d9b991"/><path d="M28 9v8l-13 7v-8z" fill="#b0d5e5"/><path d="M15 16v8" stroke="#eb6a3a" stroke-width="2"/><path d="M2 9 15 2l13 7v8l-13 7-13-7z" fill="none" stroke="#1b1b1b" stroke-width=".8" stroke-linejoin="round"/></svg><b>Geo-IT3D Check</b><small><strong>Modelli geologici 3D</strong>prepara e verifica i pacchetti</small></a>
-    <nav aria-label="Sezioni"><a href="#verifica">Verifica</a><a href="#modelli">Modelli di file</a><a href="#codici">Codici</a><a href="#guida">Guida</a></nav>
+    <a class="brand" href="#verifica"><svg viewBox="0 0 30 26" aria-hidden="true"><path d="M2 9 15 2l13 7-13 7z" fill="#c6d99e"/><path d="M2 9v8l13 7v-8z" fill="#d9b991"/><path d="M28 9v8l-13 7v-8z" fill="#b0d5e5"/><path d="M15 16v8" stroke="#eb6a3a" stroke-width="2"/><path d="M2 9 15 2l13 7v8l-13 7-13-7z" fill="none" stroke="#1b1b1b" stroke-width=".8" stroke-linejoin="round"/></svg><b>Geo-IT3D Model Check</b><small><strong>Modelli geologici 3D</strong>costruisci e verifica i pacchetti</small></a>
+    <nav aria-label="Sezioni"><a href="#verifica">Verifica</a><a href="#guida">Come si costruisce</a><a href="#modelli">Template</a><a href="#codici">Codici</a><a href="#risorse">Risorse</a></nav>
+    <button type="button" class="help" id="helpBtn" aria-label="Apri la guida interattiva" title="Guida interattiva">?</button>
     <a class="gi" href="https://geo-it3d.isprambiente.it/map" title="Apri il visualizzatore Geo-IT3D"><img src="img/geoit3d.svg" alt="Geo-IT3D" width="141" height="25"><span>Apri il visualizzatore</span></a>
   </div>
 </header>
@@ -284,10 +373,10 @@ footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radiu
     <div>
       <span class="eyebrow">Verifica dei pacchetti</span>
       <h1>Il tuo modello 3D è pronto per <a class="h1gi" href="https://geo-it3d.isprambiente.it/map">Geo-IT3D</a>?</h1>
-      <p>Carica il pacchetto del modello: in pochi secondi sai cosa manca, cosa è sbagliato e come correggerlo, con le stesse regole del validatore <a href="https://github.com/BaterHub/check-GeoIT3D-model">check-GeoIT3D-model</a>.</p>
+      <p>Carica il pacchetto del modello: in pochi secondi sai cosa manca, cosa è sbagliato e come correggerlo. Se è il tuo primo modello, parti da <a href="#guida">come si costruisce un modello</a>.</p>
       <ul>
         <li>11 file, struttura dei CSV, codici, ID, geometrie GOCAD, metadati</li>
-        <li>colori ed età secondo le linee guida ISPRA, e ciò che serve perché Geo-IT3D carichi lo ZIP</li>
+        <li>colori ed età secondo le linee guida CARG, e ciò che serve perché Geo-IT3D carichi lo ZIP</li>
         <li>correzioni automatiche e pacchetto corretto da scaricare</li>
         <li>anteprima 3D cliccabile del modello</li>
         <li>tutto resta nel tuo browser: nessun file viene inviato</li>
@@ -305,7 +394,11 @@ footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radiu
       <div class="row">
         <label class="btn main" for="inZip">Scegli ZIP o file</label>
         <label class="btn" for="inDir">Scegli una cartella</label>
-        <button class="btn" type="button" id="demo">Prova con un esempio</button>
+        <button class="btn" type="button" id="demo" hidden>Prova con un esempio</button>
+      </div>
+      <div class="ask" id="askDemo">
+        <p><b>Vuoi vedere prima un esempio?</b> Verifichiamo un modello di test con alcuni errori voluti: vedi come funzionano verifica, correzioni e anteprima 3D, senza caricare nulla.</p>
+        <div class="row"><button class="btn" type="button" id="askYes">Sì, mostrami l'esempio</button><button class="btn" type="button" id="askNo">No, carico il mio modello</button></div>
       </div>
       <input type="file" id="inZip" multiple accept=".zip,.csv,.ts,.json" hidden>
       <input type="file" id="inDir" webkitdirectory directory multiple hidden>
@@ -316,6 +409,10 @@ footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radiu
 
 <section class="band" id="esito" hidden>
   <div class="wrap">
+    <div class="demo-note" id="demoNote" hidden>
+      <div><b>Stai guardando un esempio.</b> È un pacchetto con errori voluti, per vedere come funziona la verifica: cosa si corregge da solo, cosa va corretto a mano, come appare nel 3D. <b>Ora carica il tuo modello.</b></div>
+      <div class="row"><label class="btn main" for="inZip">Carica il tuo modello (ZIP o file)</label><label class="btn" for="inDir">Scegli una cartella</label></div>
+    </div>
     <ol class="stepper" id="stepper" aria-label="Passi"></ol>
     <div class="verdict">
       <div>
@@ -323,14 +420,12 @@ footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radiu
         <div class="counts" id="counts"></div>
       </div>
       <div class="actions" id="actions">
-        <h3>Cosa puoi fare adesso</h3>
-        <button class="btn main" type="button" id="applyFix">Applica le correzioni e ricontrolla</button>
-        <ul class="fixlog" id="fixlog"></ul>
-        <button class="btn" type="button" id="dlFix">Scarica il pacchetto corretto (.zip)</button>
-        <p class="mute" style="font-size:13.5px;margin:-4px 0 0">Lo ZIP ha i file nella radice, come li vuole Geo-IT3D.</p>
-        <button class="btn" type="button" id="dlRep">Scarica il verbale (.txt)</button>
-        <button class="btn" type="button" id="cpRep">Copia il verbale</button>
-        <button class="btn" type="button" id="again">Verifica un altro pacchetto</button>
+        <h3>Cosa fare adesso</h3>
+        <div class="plan" id="plan"></div>
+        <div class="more">
+          <button class="btn" type="button" id="dlRep">Scarica il log (.txt)</button>
+          <button class="btn" type="button" id="cpRep">Copia il log</button>
+        </div>
       </div>
     </div>
     <div class="pkgwrap" id="pkgWrap"><div id="pkg"></div><div id="pkgProg"></div></div>
@@ -370,48 +465,131 @@ footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radiu
   </div>
 </section>
 
-<section class="band" id="modelli">
+<section class="band" id="guida">
   <div class="wrap">
-    <h2>Modelli di file</h2>
-    <p class="mute">Le intestazioni corrette per ogni file, nell'ordine delle specifiche. Scaricale tutte insieme come punto di partenza.</p>
-    <p><button class="btn main" type="button" id="dlTpl">Scarica i modelli vuoti (.zip)</button></p>
+    
+    <h2>Come si costruisce un modello per la Banca Dati dei modelli geologici 3D del CARG</h2>
+    <p class="mute">Otto passi, dal modello concettuale alla consegna. Ogni passo dice cosa fare e dove trovare le regole: il <a href="https://progetto-carg.isprambiente.it/documentazione/lineeguida/download/quaderno/Quaderno_N_15.pdf">Quaderno 15</a> (cap. 9, Modello geologico 3D), le <a href="https://doi.org/10.15161/oar.it/vyn6s-4ra91">linee guida della Banca Dati nazionale dei modelli 3D</a> e il <a href="https://progetto-carg.isprambiente.it/documentazione/glossario/index.php">Glossario CARG</a>. I termini <a data-gl="Faglia">sottolineati così</a> aprono la definizione del glossario. Spunta i passi fatti: il browser li ricorda.</p>
+    <div class="pbar" id="percorsoBar"><i></i><span></span><button type="button" class="lnk" id="percorsoReset">Ricomincia</button></div>
+    <ol class="path" id="percorso">
+      <li data-k="obiettivo"><details><summary><span class="pn"></span><span class="pt"><b>Definisci l'obiettivo e il modello concettuale</b><small>che cosa rappresentare e con quali dati</small></span></summary><div class="pc">
+        <ul class="chk">
+          <li>Stabilisci l'obiettivo del modello e verifica che i dati disponibili bastino per dettaglio e profondità.</li>
+          <li>Individua le <a data-gl="Unità stratigrafica">unità</a>, le superfici limite (<a data-gl="Orizzonte">orizzonti</a>, <a data-gl="Superficie di discontinuità">superfici di discontinuità</a>) e le <a data-gl="Faglia">faglie</a> che servono a descrivere il sottosuolo.</li>
+          <li>Usa la stessa nomenclatura delle unità del foglio geologico e dei fogli vicini.</li>
+          <li>Per le litologie usa i termini della Banca Dati CARG (tabella T0180805000): li trovi in <a href="#codici">Cerca un codice</a>, con la voce del glossario.</li>
+        </ul>
+        <p class="pref">Quaderno 15, §9.3</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
+      <li data-k="dati"><details><summary><span class="pn"></span><span class="pt"><b>Raccogli e organizza i dati</b><small>DEM, dati di terreno, dati di sottosuolo</small></span></summary><div class="pc">
+        <ul class="chk">
+          <li>DEM di riferimento: <a href="http://tinitaly.pi.ingv.it">TINITALY</a>. Le quote del modello sono assolute, in metri sul livello del mare.</li>
+          <li>Dati di terreno: giaciture, andamento dei limiti stratigrafici e strutturali, sezioni geologiche.</li>
+          <li>Dati di sottosuolo: sondaggi (L. 464/84), prove geognostiche, sondaggi profondi, linee sismiche, dati gravimetrici e geofisici.</li>
+          <li>Organizza i dati secondo il modello concettuale, con i codici e gli attributi della Banca Dati CARG.</li>
+        </ul>
+        <p class="pref">Quaderno 15, §9.4 · Linee guida Banca Dati 3D, Appendice A (scelta del DEM)</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
+      <li data-k="costruisci"><details><summary><span class="pn"></span><span class="pt"><b>Costruisci il modello</b><small>nel dominio delle profondità</small></span></summary><div class="pc">
+        <ul class="chk">
+          <li>Usa un software di modellazione: per esempio <a href="https://github.com/gecos-lab/PZero">PZero</a> (open source), GOCAD, Leapfrog, Move.</li>
+          <li>Se usi linee sismiche in tempi (TWT), costruisci un modello di velocità per la conversione in profondità: va descritto nelle note illustrative e consegnato con il modello.</li>
+          <li>Tieni da parte alcuni dati di controllo, non usati come input, per verificare l'accuratezza del modello.</li>
+          <li>Controlla la coerenza geometrica: superfici delle unità chiuse, topologia corretta, nessuna intersezione anomala.</li>
+        </ul>
+        <p class="pref">Quaderno 15, §9.5 · Linee guida Banca Dati 3D, §4.4 e §5</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
+      <li data-k="geometrie"><details><summary><span class="pn"></span><span class="pt"><b>Esporta le geometrie</b><small>GOCAD TSurf, EPSG 6708</small></span></summary><div class="pc">
+        <ul class="chk">
+          <li>Sistema di riferimento sempre <b>EPSG 6708</b> (RDN2008 / UTM zone 33N), anche se il foglio è in EPSG 6707. Quote in metri s.l.m.</li>
+          <li>Quattro file GOCAD ASCII: <code>dem.ts</code>, <code>horizons.ts</code>, <code>faults.ts</code>, <code>units.ts</code> (superfici chiuse delle unità; <code>units.so</code> con i tetraedri è facoltativo).</li>
+          <li>Un file per tipo di geometria, con più oggetti: ognuno ha HEADER, un solo blocco TFACE e END.</li>
+          <li>Il <code>name</code> di ogni oggetto è il suo ID: <code>FLT_xxxx_xxx</code> per le faglie, <code>SRF_xxxx_xxx</code> per le superfici, <code>UNT_xxxx_xxx</code> per le unità.</li>
+        </ul>
+        <p class="pref">Linee guida Banca Dati 3D, §3.1 e §3.4</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
+      <li data-k="attributi"><details><summary><span class="pn"></span><span class="pt"><b>Compila gli attributi</b><small>i 6 CSV del template</small></span></summary><div class="pc">
+        <ul class="chk">
+          <li>Parti dal <a href="#modelli">template</a>: separatore virgola, UTF-8 senza BOM, fine riga LF, <code>id</code> come prima colonna, nessuna virgoletta.</li>
+          <li>Gli <code>id</code> dei CSV devono essere uguali ai <code>name</code> dei file .ts.</li>
+          <li>Codici solo dalle codelist: età e litologie sono quelle della Banca Dati CARG e del glossario. Cerca in <a href="#codici">Cerca un codice</a>.</li>
+          <li>Colori: per età (Tabella 2 delle linee guida) o per tipo di roccia (<a data-gl="Rocce plutoniche">plutoniche</a>, <a data-gl="Rocce vulcaniche">vulcaniche</a>, <a data-gl="Rocce metamorfiche">metamorfiche</a>); faglie per tipo: rosso le <a data-gl="Faglia diretta">dirette</a>, blu le <a data-gl="Faglia inversa">inverse</a>, verde le <a data-gl="Faglia trascorrente">trascorrenti</a> (Tabella 5).</li>
+          <li><code>color_tone</code>: 100 per un periodo; 100, 70 o 50 per un'epoca; 100, 70, 50, 30 o 10 per un piano.</li>
+        </ul>
+        <p class="pref">Linee guida Banca Dati 3D, §3.2 e §3.3, Tabelle 2 e 5</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
+      <li data-k="descrittore"><details><summary><span class="pn"></span><span class="pt"><b>Scrivi descriptor.json e il metadato</b><small>chi, cosa, quando, con quale licenza</small></span></summary><div class="pc">
+        <ul class="chk">
+          <li><code>descriptor.json</code>: <code>code</code> (es. F280), <code>name</code> (al massimo 15 caratteri), <code>description</code> con <code>it</code> ed <code>en</code>, autore, fonte, DOI, licenza, date ISO 8601, <code>meta_url</code> a null. Lo trovi nel template.</li>
+          <li>Metadato ISO (GeoDCAT-AP esteso): compila il file <code>metadata_Modelli3DCARG_ISO.xlsx</code> per ogni modello.</li>
+        </ul>
+        <p class="pref">Linee guida Banca Dati 3D, §4.2</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
+      <li data-k="verifica"><details><summary><span class="pn"></span><span class="pt"><b>Verifica e correggi</b><small>con questo strumento</small></span></summary><div class="pc">
+        <ul class="chk">
+          <li><a href="#verifica">Carica il pacchetto</a> (cartella o ZIP) e leggi l'esito.</li>
+          <li>Applica le correzioni automatiche, poi sistema a mano solo ciò che richiede una decisione.</li>
+          <li>Nell'anteprima 3D controlla forme e colori: «evidenzia le incoerenze» mostra le geometrie con il colore diverso da quello delle linee guida.</li>
+          <li>Il pacchetto è conforme quando non ha errori: gli avvisi sono ammessi.</li>
+        </ul>
+        <p class="pref">Linee guida Banca Dati 3D, §5 (validazione del pacchetto)</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
+      <li data-k="consegna"><details><summary><span class="pn"></span><span class="pt"><b>Consegna</b><small>ZIP, dati di input, note illustrative</small></span></summary><div class="pc">
+        <ul class="chk">
+          <li>Un unico ZIP con gli 11 file nella radice, non dentro una cartella: Geo-IT3D li cerca solo lì. Nome consigliato: <code>Fnnn_model_v1.zip</code>.</li>
+          <li>Con il modello consegna anche l'ubicazione dei dati di input (sondaggi, sismica) in shapefile e l'eventuale modello di velocità.</li>
+          <li>Nelle note illustrative descrivi il flusso di lavoro, i dati usati, gli usi possibili e i limiti del modello.</li>
+          <li>Il caricamento in <a href="https://geo-it3d.isprambiente.it/map">Geo-IT3D</a> è a cura di ISPRA. Per usare il modello fuori dal visualizzatore c'è <a href="https://github.com/BaterHub/GeoIT3D_to_glTF">GeoIT3D_to_glTF</a>.</li>
+        </ul>
+        <p class="pref">Linee guida Banca Dati 3D, §4.1 e §4.3</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band alt" id="modelli">
+  <div class="wrap">
+    <h2>Template del modello</h2>
+    <p class="mute">Le intestazioni corrette per ogni file, nell'ordine delle specifiche, e un descriptor.json da completare. Scarica il template vuoto come punto di partenza: i file sono già nella radice dello ZIP.</p>
+    <p><button class="btn main" type="button" id="dlTpl">Scarica il template vuoto di un modello (.zip)</button> <a class="btn" href="#risorse">Risorse utili</a></p>
     <div class="cards" id="tpl"></div>
   </div>
 </section>
 
-<section class="band alt" id="codici">
+<section class="band" id="codici">
   <div class="wrap">
     <h2>Cerca un codice</h2>
-    <p class="mute">I valori ammessi per ogni campo codificato, con il significato e il link al vocabolario. Puoi cercare il codice o una parola in inglese (es. <code>sand</code>, <code>normal fault</code>, <code>Pliocene</code>).</p>
+    <p class="mute">I valori ammessi per ogni campo codificato, con il termine del <a href="https://progetto-carg.isprambiente.it/documentazione/glossario/index.php">Glossario CARG</a> dove esiste e il link al vocabolario. Cerca il codice o una parola, in italiano o in inglese (es. <code>sabbie</code>, <code>normal fault</code>, <code>Pliocene</code>).</p>
     <div class="lookup"><select id="cField" aria-label="Campo"></select><input id="cQ" type="search" placeholder="Codice o parola" aria-label="Cerca"></div>
     <p class="mute" id="cInfo" style="font-size:14px;margin:0 0 8px"></p>
-    <div class="tbl"><table><thead><tr><th>Codice</th><th>Significato</th><th>Vocabolario</th></tr></thead><tbody id="cRows"><tr><td colspan="3">Caricamento…</td></tr></tbody></table></div>
+    <div class="tbl"><table><thead><tr><th>Codice</th><th>Significato</th><th>Glossario e vocabolario</th></tr></thead><tbody id="cRows"><tr><td colspan="3">Caricamento…</td></tr></tbody></table></div>
   </div>
 </section>
 
-<section class="band" id="guida">
+<section class="band alt" id="risorse">
   <div class="wrap">
-    <h2>Come si prepara un pacchetto</h2>
-    <ol class="steps">
-      <li><h3>Esporta le superfici</h3><p>DEM, orizzonti, faglie e unità in GOCAD TSurf (.ts). Ogni oggetto si chiama con il suo ID: FLT, SRF o UNT seguito da _XXXX_XXX.</p></li>
-      <li><h3>Compila i 6 CSV</h3><p>Parti dai modelli vuoti. Virgola come separatore, UTF-8 senza BOM, fine riga LF. Codici presi dalle codelist.</p></li>
-      <li><h3>Scrivi descriptor.json</h3><p>Codice, nome, descrizione (oggetto), autore, fonte, DOI, licenza, date ISO 8601 e <code>meta_url</code> a null.</p></li>
-      <li><h3>Verifica e correggi</h3><p>Carica la cartella qui. Applica le correzioni automatiche e sistema a mano solo quello che richiede una decisione.</p></li>
-      <li><h3>Consegna</h3><p>Il pacchetto è conforme quando non ha errori: gli avvisi sono ammessi. Lo ZIP va fatto con gli 11 file nella radice, senza cartelle. Per l'uso fuori dal visualizzatore c'è <a href="https://github.com/BaterHub/GeoIT3D_to_glTF">GeoIT3D_to_glTF</a>.</p></li>
-    </ol>
-    <h3 style="margin-top:30px">Riferimenti</h3>
-    <ul>
-      <li><a href="https://geo-it3d.isprambiente.it/map">Visualizzatore Geo-IT3D</a></li>
-      <li><a href="https://doi.org/10.15161/oar.it/vyn6s-4ra91">Linee guida: struttura della Banca Dati nazionale dei modelli geologici 3D</a> (Petricca, D'Ambrogi, Congi, ISPRA)</li>
-      <li><a href="https://www.isprambiente.gov.it/it/progetti/cartella-progetti-in-corso/suolo-e-territorio-1/progetto-carg-cartografia-geologica-e-geotematica/linee-guida_sottosuolo_3d_1-2.pdf">Linee guida CARG per la geologia di sottosuolo e 3D (PDF)</a></li>
-      <li><a href="https://github.com/BaterHub/check-GeoIT3D-model">check-GeoIT3D-model</a>: il validatore in Python, anche su <a href="https://colab.research.google.com/github/BaterHub/check-GeoIT3D-model/blob/main/chk_3D.ipynb">Colab</a></li>
-    </ul>
+    <h2>Risorse utili</h2>
+    <p class="mute">Documenti, dati e strumenti per costruire, controllare e pubblicare un modello geologico 3D del CARG.</p>
+    <div class="res">
+      <div><h3>Regole e documenti</h3><ul>
+        <li><a href="https://doi.org/10.15161/oar.it/vyn6s-4ra91">Linee guida: struttura della Banca Dati nazionale dei modelli geologici 3D</a><small>Petricca, D'Ambrogi, Congi, ISPRA</small></li>
+        <li><a href="https://progetto-carg.isprambiente.it/documentazione/lineeguida/download/quaderno/Quaderno_N_15.pdf">Quaderno 15: aggiornamento e integrazioni delle linee guida CARG (PDF)</a><small>cap. 9, Modello geologico 3D</small></li>
+        <li><a href="https://progetto-carg.isprambiente.it/documentazione/glossario/index.php">Glossario 3.0 per la Carta Geologica d'Italia</a><small>termini e codici della Banca Dati CARG</small></li>
+      </ul></div>
+      <div><h3>Dati e formati</h3><ul>
+        <li><a href="https://progetto-carg.isprambiente.it/modelli3D/download/utilities/format_tabelle_geomod3D.zip">Formati e tabelle dei modelli 3D (.zip)</a><small>pacchetto di esempio, schema delle tabelle, metadato</small></li>
+        <li><a href="https://hub.geosciences-ir.it/Vocabs.html">Vocabolari controllati GeoSciences IR</a><small>le voci delle codelist</small></li>
+        <li><a href="http://tinitaly.pi.ingv.it">DEM TINITALY (INGV)</a><small>il modello digitale del terreno di riferimento</small></li>
+      </ul></div>
+      <div><h3>Software</h3><ul>
+        <li><a href="https://github.com/gecos-lab/PZero">PZero</a><small>modellazione geologica 3D, open source</small></li>
+        <li><a href="https://github.com/BaterHub/GeoSurface_Accuracy">GeoSurface_Accuracy</a><small>valutazione dell'accuratezza delle superfici</small></li>
+        <li><a href="https://github.com/BaterHub/GeoIT3D_to_glTF">GeoIT3D_to_glTF</a><small>il modello fuori dal visualizzatore, in glTF</small></li>
+      </ul></div>
+      <div><h3>Portali</h3><ul>
+        <li><a href="https://geo-it3d.isprambiente.it/map">Geo-IT3D</a><small>il visualizzatore dei modelli 3D</small></li>
+        <li><a href="https://progetto-carg.isprambiente.it/">CARG-Gate</a><small>i prodotti del Progetto CARG</small></li>
+        <li><a href="https://hub.geosciences-ir.it/">GeoSciences IR</a><small>l'infrastruttura di ricerca</small></li>
+      </ul></div>
+    </div>
+    <p class="mute" style="font-size:14px;margin-top:22px">Le voci segnate «verifica aggiuntiva» sono controlli che il validatore ufficiale del pacchetto non fa: non cambiano l'esito di conformità, ma trovano problemi (colori, caricamento in Geo-IT3D) che altrimenti emergerebbero solo dopo la consegna.</p>
     <div class="offline" id="offline">
-      <h3 style="margin-top:30px">Usalo senza connessione</h3>
-      <p>Scarica lo strumento completo, estrai lo zip e apri <code>index.html</code> con un doppio clic. Funziona senza internet e senza installare nulla: i tuoi file restano sul tuo computer.</p>
+      <h3 style="margin-top:24px">Usalo offline</h3>
+      <p>Scarica lo strumento completo, estrai lo ZIP e apri <code>index.html</code> con un doppio clic. Funziona senza internet e senza installare nulla: i tuoi file restano sul tuo computer.</p>
       <p><button class="btn main" type="button" id="dlApp">Scarica lo strumento (.zip, circa 1 MB)</button></p>
     </div>
-    <p class="mute" style="font-size:14px">Le voci segnate come "verifica aggiuntiva" non fanno parte del validatore Python: sono controlli in più per trovare problemi prima che lo faccia qualcun altro.</p>
   </div>
 </section>
 </main>
@@ -419,18 +597,21 @@ footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radiu
 <footer>
   <div class="wrap logos">
     <a href="https://www.isprambiente.gov.it/" title="ISPRA"><img src="img/ispra.svg" alt="ISPRA" height="44"></a>
-    <a href="https://www.isprambiente.gov.it/it/progetti/cartella-progetti-in-corso/suolo-e-territorio-1/progetto-carg-cartografia-geologica-e-geotematica" title="Progetto CARG"><img src="img/carg.svg" alt="Progetto CARG" height="44"></a>
+    <a href="https://progetto-carg.isprambiente.it/" title="Progetto CARG (CARG-Gate)"><img src="img/carg.svg" alt="Progetto CARG" height="44"></a>
     <a href="https://geo-it3d.isprambiente.it/map" title="Geo-IT3D"><img src="img/geoit3d.svg" alt="Geo-IT3D" height="26"></a>
   </div>
   <div class="wrap">
-    <div><span class="fbrand">Geo-IT3D Check</span>a cura di Patrizio Petricca · <a href="https://github.com/BaterHub/geoit3d-check">codice su GitHub</a> · regole dal validatore <a href="https://github.com/BaterHub/check-GeoIT3D-model">check-GeoIT3D-model</a></div>
-    <span><span class="offl"><a href="#offline">Versione offline</a> · </span>Usa three.js e JSZip (licenza MIT) e il font Titillium Web (licenza OFL).</span>
+    <div><span class="fbrand">Geo-IT3D Model Check</span>Progettazione e sviluppo: Francesco Clemente, Patrizio Petricca</div>
+    <span><span class="offl"><a href="#offline">Usalo offline</a> · </span>© <span id="anno">2026</span> Istituto Superiore per la Protezione e la Ricerca Ambientale</span>
   </div>
 </footer>
+<button type="button" class="totop" id="toTop" aria-label="Torna in alto" title="Torna in alto" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <div class="toast" id="toast" role="status"></div>
 
 <script src="data/domains.js"></script>
 <script src="data/carg.js"></script>
+<script src="data/glossario.js"></script>
+<script src="guida.js"></script>
 <script src="engine.js"></script>
 <script src="example.js"></script>
 <script src="vendor/jszip.min.js"></script>

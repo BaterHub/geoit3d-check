@@ -345,6 +345,8 @@
         }
         Object.keys(j).filter(k => !(k in DESCRIPTOR)).forEach(k => add(s9, 'warn', 'descriptor.json', `Campo non previsto: '${k}'.`));
         if (typeof j.code === 'string' && cms.size && ![...cms].every(c => c === j.code)) add(s9, 'warn', 'descriptor.json', `Il code del descriptor ('${j.code}') è diverso dal code_model dei CSV (${list([...cms])}).`, { extra: true });
+        // linee guida §5: name è il nome sintetico del modello, al massimo 15 caratteri
+        if (typeof j.name === 'string' && j.name.trim().length > 15) add(s9, 'warn', 'descriptor.json', `Il name '${j.name}' ha ${j.name.trim().length} caratteri: le linee guida chiedono un nome sintetico di al massimo 15 caratteri. La descrizione completa va in description.`, { extra: true });
         if (!e) add(s9, 'ok', 'descriptor.json', 'Struttura corretta');
         R.descriptor = j;
       }
@@ -557,9 +559,10 @@
 
   function report(R, meta) {
     const L = [], ico = { ok: '✅', warn: '⚠️', err: '❌' };
-    L.push('VERIFICA PACCHETTO GEO-IT3D', '='.repeat(60), `Pacchetto: ${meta.name}`, `Data: ${meta.date}`, `Esito: ${R.verdict === 'ok' ? 'PRONTO' : R.verdict === 'warn' ? 'PRONTO CON AVVISI' : 'DA CORREGGERE'}`, `Errori: ${R.stats.err}   Avvisi: ${R.stats.warn}   Verifiche superate: ${R.stats.ok}`, '');
+    L.push('GEO-IT3D MODEL CHECK - VERIFICA DEL PACCHETTO','='.repeat(60), `Pacchetto: ${meta.name}`, `Data: ${meta.date}`, `Esito: ${R.verdict === 'ok' ? 'PRONTO' : R.verdict === 'warn' ? 'PRONTO CON AVVISI' : 'DA CORREGGERE'}`, `Errori: ${R.stats.err}   Avvisi: ${R.stats.warn}   Verifiche superate: ${R.stats.ok}`, '');
     for (const s of R.sections) { L.push('-'.repeat(60), s.title.toUpperCase(), '-'.repeat(60)); for (const i of s.items) L.push(`${ico[i.level]} ${i.file ? i.file + ': ' : ''}${i.msg}${i.extra ? ' [verifica aggiuntiva]' : ''}${i.block ? ' [blocca il caricamento in Geo-IT3D]' : ''}`); L.push(''); }
-    L.push('Le voci [verifica aggiuntiva] non fanno parte di check-GeoIT3D-model: sono consigli.');
+    L.push('Le voci [verifica aggiuntiva] sono controlli che il validatore ufficiale check-GeoIT3D-model non fa: non cambiano l\'esito,',
+      'ma segnalano problemi (colori, caricamento in Geo-IT3D) che altrimenti emergerebbero solo dopo la consegna.');
     return L.join('\n');
   }
 

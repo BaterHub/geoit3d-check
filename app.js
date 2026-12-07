@@ -39,12 +39,12 @@ async function save(name, data) {
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
-const copy = t => navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('Verbale copiato'), () => toast('Copia non riuscita')) : toast('Copia non disponibile');
+const copy = t => navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('Log copiato'), () => toast('Copia non riuscita')) : toast('Copia non disponibile');
 
 /* ---------- caricamento dati di riferimento ---------- */
 // window.GEO_DOMAINS arriva da data/domains.js, così la pagina funziona anche aperta con doppio clic (file://)
 const ready = (window.GEO_DOMAINS ? Promise.resolve(window.GEO_DOMAINS) : Promise.reject(new Error('domains.js mancante')))
-  .then(j => { D = j; D.carg = window.GEO_CARG || null; initCodes(); return j; })
+  .then(j => { D = j; D.carg = window.GEO_CARG || null; D.gloss = window.GEO_GLOSS || null; initCodes(); return j; })
   .catch(() => { toast('Non riesco a caricare le codelist: ricarica la pagina.'); });
 
 /* ---------- lettura file ---------- */
@@ -91,14 +91,16 @@ async function run(input, name, opt = {}) {
   prog.set(Math.max(prog.now, 80), 'Verifica delle regole…'); await frame();
   try {
     const R = G.validate(input, D), F = G.fix(input, R);
-    state = { input, name, R, F, date: new Date() };
+    state = { input, name, R, F, date: new Date(), demo: !!opt.demo, applied: opt.keep && state ? state.applied : [] };
+    $('#demoNote').hidden = !opt.demo;
     filter = R.stats.err ? 'err' : 'all';
     render();
     $('#esito').hidden = false;
     prog.set(94, 'Preparazione dell\'anteprima 3D…'); await frame();
     try { build3d(); } catch (e) { console.warn(e); no3d(); }
     prog.set(100, 'Fatto');
-    if (!opt.keep) $('#esito').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (!opt.demo) askDone();
+    if (!opt.keep) { $('#esito').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); if (!opt.demo && window.guidaEsito) window.guidaEsito(); }
   } catch (e) { console.error(e); toast('Errore durante la verifica: ' + e.message); }
   busy(false); prog.hide();
 }
@@ -118,10 +120,16 @@ async function pick(files, opt = {}) {
   }
   run(input, name, { keep: !!opt.add });
 }
-const redo = input => { prog.show($('#pkgProg')); run(input, state.name, { keep: true }); };
+const redo = input => { prog.show($('#pkgProg')); run(input, state.name, { keep: true, demo: state.demo }); };
 $('#inZip').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
 $('#inDir').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
-$('#demo').addEventListener('click', () => { prog.show($('#drop')); run(window.GeoExample.build(), 'DEMO (esempio con 6 errori voluti)'); });
+const DEMO = 'Esempio con errori voluti';
+const showDemo = () => { prog.show($('#drop')); run(window.GeoExample.build(), DEMO, { demo: true }); };
+// all'apertura la pagina chiede se mostrare l'esempio; dopo la risposta resta il pulsante «Prova con un esempio»
+const askDone = () => { $('#askDemo').hidden = true; $('#demo').hidden = false; };
+$('#demo').addEventListener('click', showDemo);
+$('#askYes').addEventListener('click', () => { askDone(); showDemo(); });
+$('#askNo').addEventListener('click', () => { askDone(); $('#inZip').click(); });
 // trascinamento: si può rilasciare ovunque nella pagina (altrimenti il browser aprirebbe il file al posto della pagina)
 async function dropped(dt) {
   // DataTransfer si svuota dopo l'evento: prima si prendono in modo sincrono voci e file
@@ -175,18 +183,19 @@ function render() {
   const nBlock = all.filter(i => i.block && i.level !== 'ok').length;
   const V = { ok: ['Pronto per Geo-IT3D', 'Nessun errore e nessun avviso.', 'var(--ok)'], warn: ['Pronto, con avvisi', 'Nessun errore: gli avvisi sono ammessi, ma vale la pena leggerli.', 'var(--warn)'], err: [`${st.err} ${st.err === 1 ? 'errore' : 'errori'} da correggere`, '', 'var(--err)'] }[R.verdict];
   const nFix = all.filter(i => i.fix && i.level !== 'ok').length;
-  if (R.verdict === 'err') V[1] = nFix ? `${nFix} ${nFix === 1 ? 'si corregge' : 'si correggono'} in automatico: applica le correzioni e verifica di nuovo.` : 'Le correzioni vanno fatte a mano: ogni voce dice dove e come.';
+  // da fare a mano: errori e blocchi di Geo-IT3D senza correzione automatica
+  const manualItems = all.filter(i => i.level !== 'ok' && !i.fix && (i.level === 'err' || i.block));
+  const warnLeft = all.filter(i => i.level === 'warn' && !i.fix && !i.block).length;
+  if (R.verdict === 'err') V[1] = nFix && manualItems.length ? `${nFix} ${nFix === 1 ? 'si corregge' : 'si correggono'} in automatico, ${manualItems.length} ${manualItems.length === 1 ? 'va corretto' : 'vanno corretti'} a mano.` : nFix ? `${nFix === 1 ? 'Si corregge' : 'Si correggono tutti'} in automatico: applica le correzioni.` : manualItems.length === 1 ? 'Va corretto a mano: qui sotto trovi cosa fare.' : 'Vanno corretti a mano: qui sotto trovi cosa fare per ciascuno.';
   else if (nBlock) { V[0] = 'Conforme al notebook, ma Geo-IT3D non lo caricherebbe'; V[1] = `${nBlock} ${nBlock === 1 ? 'problema blocca' : 'problemi bloccano'} il caricamento nel visualizzatore: li trovi in "Caricamento in Geo-IT3D".`; V[2] = 'var(--warn)'; }
   $('#vhead').style.setProperty('--c', V[2]);
   $('#vhead').innerHTML = `<p class="mute">${esc(name)} · ${state.input.length} file letti</p><h2>${esc(V[0])}</h2><p>${esc(V[1])}</p>`;
   const C = [['err', 'Errori', st.err, 'var(--err)', 'var(--errb)'], ['warn', 'Avvisi', st.warn, 'var(--warn)', 'var(--warnb)'], ['ok', 'Superate', st.ok, 'var(--ok)', 'var(--okb)']];
   $('#counts').innerHTML = C.map(c => `<button type="button" data-f="${c[0]}" aria-pressed="${filter === c[0]}" style="--c:${c[3]};--b:${c[4]}"><b>${c[2]}</b>${c[1]}</button>`).join('');
-  $('#fixlog').innerHTML = F.log.length ? F.log.map(l => `<li>${esc(l)}</li>`).join('') : '<li>Nessuna correzione automatica disponibile per questo pacchetto.</li>';
-  $('#dlFix').textContent = F.log.length ? 'Scarica il pacchetto corretto (.zip)' : 'Scarica lo ZIP pronto per Geo-IT3D';
-  $('#applyFix').hidden = !F.log.length;
+  $('#plan').innerHTML = planHTML(F, manualItems, warnLeft, nBlock);
   // passi: carica → correggi → scarica
-  const manual = all.filter(i => i.level === 'err' && !i.fix).length + all.filter(i => i.block && i.level !== 'ok' && !i.fix).length;
-  const s2 = R.verdict === 'err' || nBlock ? (F.log.length ? `${nFix} correzioni automatiche${manual ? `, ${manual} da fare a mano` : ''}` : `${manual} correzioni da fare a mano`) : 'Niente da correggere';
+  const manual = manualItems.length;
+  const s2 = R.verdict === 'err' || nBlock ? (F.log.length ? `${nFix} correzioni automatiche${manual ? `, ${manual} da fare a mano` : ''}` : `${manual} ${manual === 1 ? 'correzione' : 'correzioni'} da fare a mano`) : 'Niente da correggere';
   const ready = R.verdict !== 'err' && !nBlock;
   $('#stepper').innerHTML = [
     ['done', 'Carica', `${state.input.length} file letti`],
@@ -198,6 +207,23 @@ function render() {
   $('#matrix').innerHTML = `<table><thead><tr><th>File</th>${cols.map(c => `<th>${SEC_SHORT[c]}</th>`).join('')}</tr></thead><tbody>${G.REQUIRED.map(f => `<tr><td>${esc(f)}</td>${cols.map(c => { const v = R.files[f] && R.files[f][c]; return `<td>${v ? `<a href="#s-${c}" data-open="${c}" aria-label="${SEC_SHORT[c]}: ${v === 'ok' ? 'superata' : v === 'warn' ? 'avvisi' : 'errori'}"><span class="dot ${v}">${ICON[v]}</span></a>` : '<span class="dot na">·</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
   renderPkg();
   renderSecs();
+}
+
+// "Cosa fare adesso": cosa è già stato corretto, cosa si corregge da solo, cosa va fatto a mano e perché ricaricare
+function planHTML(F, manualItems, warnLeft, nBlock) {
+  const ap = state.applied, out = [], short = s => s.length > 170 ? s.slice(0, 165).replace(/\s\S*$/, '') + '…' : s;
+  const list = (a, n = 6) => `<ul>${a.slice(0, n).join('')}</ul>${a.length > n ? `<p>e altre ${a.length - n}.</p>` : ''}`;
+  if (ap.length) out.push(`<section style="--c:var(--ok)"><h4><b>${ap.length}</b>Già corretto in automatico</h4><p>Queste correzioni sono state applicate ai file caricati qui, non ai tuoi file originali: per non perderle scarica lo ZIP corretto.</p><details><summary>Mostra le correzioni</summary>${list(ap.map(l => `<li>${esc(l)}</li>`), 99)}</details></section>`);
+  if (F.log.length) out.push(`<section style="--c:var(--accent)"><h4>Si corregge in automatico</h4><p>Correzioni sicure, che non cambiano il significato dei dati: formato dei file, codici scritti in modo diverso dalla codelist, unità di misura, intestazioni GOCAD. Lo strumento le applica e ripete la verifica.</p>${list(F.log.map(l => `<li>${esc(l)}</li>`))}<button class="btn main" type="button" id="applyFix">Applica le correzioni e ricontrolla</button></section>`);
+  if (manualItems.length) {
+    const picker = manualItems.some(i => i.bad);
+    out.push(`<section style="--c:var(--err)"><h4><b>${manualItems.length}</b>Da correggere a mano</h4><p>Richiedono una tua decisione: un codice da scegliere, un oggetto da aggiungere o rinominare, un valore che solo tu conosci. Correggili nei tuoi file o nel software di modellazione.${picker ? ' Per i codici non validi puoi scegliere quello giusto anche qui, nella sezione Codici.' : ''}</p>${list(manualItems.map(i => `<li>${i.file ? `<b>${esc(i.file)}</b>: ` : ''}${esc(short(i.msg))}</li>`), 5)}<button class="lnk" type="button" data-goto="err">Vedi tutti, con il dettaglio di ciascuno</button></section>`);
+    out.push(`<section style="--c:var(--warn)"><h4>Poi ricarica il pacchetto</h4><p>${F.log.length || ap.length ? 'Scarica lo ZIP con le correzioni automatiche, correggi a mano quei file e ricaricalo qui.' : 'Dopo le correzioni ricarica il pacchetto qui.'} La verifica riparte da capo perché una correzione può farne emergere altre: per esempio un ID corretto collega attributi che prima non si potevano controllare.</p>${F.log.length || ap.length ? '<button class="btn" type="button" id="dlFix">Scarica lo ZIP con le correzioni automatiche</button>' : ''}<label class="btn" for="inZip">Ricarica il pacchetto corretto</label></section>`);
+  } else if (!F.log.length) {
+    out.push(`<section style="--c:var(--ok)"><h4>${nBlock ? 'Quasi pronto' : 'Pronto per la consegna'}</h4><p>Nessun errore da correggere. ${warnLeft ? `Restano ${warnLeft} ${warnLeft === 1 ? 'avviso' : 'avvisi'}: non impediscono la consegna, ma leggili.` : ''} Lo ZIP ha gli 11 file nella radice, come li vuole Geo-IT3D.</p><button class="btn main" type="button" id="dlFix">Scarica lo ZIP pronto per Geo-IT3D</button></section>`);
+  }
+  if (warnLeft && (manualItems.length || F.log.length)) out.push(`<p class="mute" style="font-size:14px;margin:0">${warnLeft} ${warnLeft === 1 ? 'avviso' : 'avvisi'} da leggere: non impediscono la consegna. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button></p>`);
+  return out.join('');
 }
 
 /* ---------- file del pacchetto: mancanti, nomi simili, aggiunte ---------- */
@@ -262,7 +288,7 @@ function itemHTML(i, showFile = true) {
 // elenchi per la ricerca nei campi codice (datalist): codice + significato
 function codeLists() {
   const box = $('#dlists'); if (!box || box.dataset.ready) return;
-  box.innerHTML = Object.keys(D.domains).map(k => `<datalist id="dl-${esc(k)}">${D.domains[k].map(c => { const L = k.startsWith('color') ? [D.colors[String(parseInt(c, 10))] || ''] : D.labels[c] || ['']; return `<option value="${esc(c)}">${esc(L[0])}</option>`; }).join('')}</datalist>`).join('');
+  box.innerHTML = Object.keys(D.domains).map(k => `<datalist id="dl-${esc(k)}">${D.domains[k].map(c => { let L = k.startsWith('color') ? [D.colors[String(parseInt(c, 10))] || ''] : D.labels[c] || ['']; const it = glossTerm(c); if (it) L = [it + ' · ' + L[0]]; return `<option value="${esc(c)}">${esc(L[0])}</option>`; }).join('')}</datalist>`).join('');
   box.dataset.ready = '1';
 }
 function renderSecs() {
@@ -321,21 +347,24 @@ document.addEventListener('click', e => {
   }
   const o = e.target.closest('[data-open]'); if (o) { e.preventDefault(); if (filter !== 'all' || view !== 'sec') { filter = 'all'; view = 'sec'; renderSecs(); } const d = document.getElementById('s-' + o.dataset.open); if (d) { d.open = true; d.scrollIntoView(); } }
 });
-$('#applyFix').addEventListener('click', () => {
-  if (!state) return;
-  const input = Object.entries(state.F.files).map(([n, b]) => ({ path: n, bytes: b }));
-  toast('Correzioni applicate: verifica ripetuta'); redo(input);
+$('#plan').addEventListener('click', e => {
+  if (e.target.closest('#applyFix') && state) {
+    const input = Object.entries(state.F.files).map(([n, b]) => ({ path: n, bytes: b }));
+    state.applied = state.applied.concat(state.F.log);
+    toast('Correzioni applicate: verifica ripetuta'); redo(input);
+  }
+  const g = e.target.closest('[data-goto]'); if (g) { filter = g.dataset.goto; view = 'sec'; render(); $('#filt').scrollIntoView(); }
+  if (e.target.closest('#dlFix')) dlFix();
 });
-$('#dlRep').addEventListener('click', () => state && save(`verifica_${slug(state.name)}.txt`, G.report(state.R, meta())));
+$('#dlRep').addEventListener('click', () => state && save(`log_${slug(state.name)}.txt`, G.report(state.R, meta())));
 $('#cpRep').addEventListener('click', () => state && copy(G.report(state.R, meta())));
-$('#again').addEventListener('click', () => { $('#esito').hidden = true; $('#vista').hidden = true; window.scrollTo(0, 0); });
-$('#dlFix').addEventListener('click', async () => {
+async function dlFix() {
   // i file vanno nella radice dello ZIP: Geo-IT3D estrae l'archivio e li cerca lì (niente cartelle, niente file in più)
   if (!state || !window.JSZip) return; const z = new JSZip();
   for (const [n, b] of Object.entries(state.F.files)) if (G.REQUIRED.includes(n) || G.OPTIONAL[n]) z.file(n, b);
   const fixed = state.F.log.length;
-  save(slug(state.name) + (fixed ? '_corretto.zip' : '_geoit3d.zip'), await z.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
-});
+  save(slug(state.name) + (fixed || state.applied.length ? '_corretto.zip' : '_geoit3d.zip'), await z.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
+}
 const slug = s => String(s).replace(/\s*\(.*\)$/, '').replace(/[^\w.-]+/g, '_').slice(0, 60) || 'pacchetto';
 const meta = () => ({ name: state.name, date: state.date.toLocaleString('it-IT') });
 
@@ -492,7 +521,7 @@ function showInfo(m) {
     if (v === undefined || v === '') return '<span class="mute">–</span>';
     const hex = /^color_(fault|surface|unit)$/.test(k) && D.colors[String(parseInt(v, 10))];
     if (hex) return `<span class="sw" style="background:${esc(hex)};margin-right:6px;vertical-align:-2px"></span>${esc(v)} <small>${esc(hex)}</small>`;
-    const L = D.labels[v]; return L && L[0] ? `${esc(v)}<small>${esc(L[0])}</small>` : esc(v);
+    const L = D.labels[v], it = glossTerm(v); return L && L[0] ? `${esc(v)}<small>${it ? glossLink(it) + ' · ' : ''}${esc(L[0])}</small>` : esc(v);
   };
   box.style.setProperty('--c', u.col); $('#infoSw').style.background = u.col;
   $('#infoT').innerHTML = `<b>${esc(s.name)}</b><span>${u.label ? esc(u.label) + ' · ' : ''}${esc(s.file)}, ${(s.idx.length / 3).toLocaleString('it-IT')} triangoli</span>`;
@@ -557,7 +586,7 @@ $('#wire').addEventListener('change', e => wires(e.target.checked));
   $('#tpl').innerHTML = Object.keys(T).map(n => { const cols = G.CSV[n] ? G.CSV[n].cols : Object.keys(G.DESCRIPTOR); return `<div class="card" style="--c:${C[n]}"><div class="thumb"></div><div class="in"><h3 style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15.5px;font-weight:600;overflow-wrap:anywhere">${esc(n)}</h3><p>${esc(D2[n])}</p><div class="cols">${cols.map(c => `<code>${esc(c)}</code>`).join('')}</div><div class="act"><button class="btn" type="button" data-cp="${esc(n)}">Copia ${n.endsWith('.csv') ? "l'intestazione" : 'il modello'}</button></div></div></div>`; }).join('');
   $('#tpl').addEventListener('click', e => { const b = e.target.closest('[data-cp]'); if (b) { const t = T[b.dataset.cp]; (navigator.clipboard ? navigator.clipboard.writeText(t.trim()) : Promise.reject()).then(() => toast('Copiato'), () => toast('Copia non riuscita')); } });
   // versione offline: lo zip si costruisce dai file della pagina stessa, così è sempre aggiornato
-  const APP_FILES = ['index.html', 'app.js', 'engine.js', 'example.js', 'data/domains.js', 'data/carg.js', 'img/geoit3d.svg', 'img/carg.svg', 'img/ispra.svg','vendor/jszip.min.js', 'vendor/three.min.js', 'vendor/OrbitControls.js', 'fonts/TitilliumWeb-Regular.woff2', 'fonts/TitilliumWeb-SemiBold.woff2', 'fonts/TitilliumWeb-Bold.woff2', 'fonts/OFL.txt'];
+  const APP_FILES = ['index.html', 'app.js', 'engine.js', 'example.js', 'data/domains.js', 'data/carg.js', 'data/glossario.js', 'guida.js', 'img/geoit3d.svg', 'img/carg.svg', 'img/ispra.svg','vendor/jszip.min.js', 'vendor/three.min.js', 'vendor/OrbitControls.js', 'fonts/TitilliumWeb-Regular.woff2', 'fonts/TitilliumWeb-SemiBold.woff2', 'fonts/TitilliumWeb-Bold.woff2', 'fonts/OFL.txt'];
   if (location.protocol === 'file:') { const o = $('#offline'); if (o) o.hidden = true; const l = document.querySelector('footer .offl'); if (l) l.hidden = true; }
   $('#dlApp').addEventListener('click', async e => {
     if (!window.JSZip) return;
@@ -565,12 +594,12 @@ $('#wire').addEventListener('change', e => wires(e.target.checked));
     try {
       const z = new JSZip();
       for (const f of APP_FILES) { const r = await fetch(f, { cache: 'no-cache' }); if (!r.ok) throw new Error(f); z.file('geoit3d-check/' + f, await r.arrayBuffer()); }
-      z.file('geoit3d-check/LEGGIMI.txt', 'Geo-IT3D Check, versione offline.\nApri index.html con un doppio clic: funziona senza connessione e i file restano sul tuo computer.\n');
+      z.file('geoit3d-check/LEGGIMI.txt', 'Geo-IT3D Model Check, versione offline.\nApri index.html con un doppio clic: funziona senza connessione e i file restano sul tuo computer.\n');
       await save('geoit3d-check.zip', await z.generateAsync({ type: 'blob' }));
     } catch (err) { console.warn(err); toast('Download non riuscito: riprova.'); }
     b.disabled = false;
   });
-  $('#dlTpl').addEventListener('click', async () => { if (!window.JSZip) return; const z = new JSZip(); for (const [n, t] of Object.entries(T)) z.file('modello_geoit3d/' + n, t); z.file('modello_geoit3d/LEGGIMI.txt', 'Intestazioni corrette per i file del pacchetto Geo-IT3D.\nAggiungi dem.ts, faults.ts, horizons.ts e units.ts esportati in GOCAD TSurf.\nCodifica UTF-8 senza BOM, fine riga LF, separatore virgola.\n'); save('modello_geoit3d.zip', await z.generateAsync({ type: 'blob' })); });
+  $('#dlTpl').addEventListener('click', async () => { if (!window.JSZip) return; const z = new JSZip(); for (const [n, t] of Object.entries(T)) z.file(n, t); z.file('LEGGIMI.txt', 'Template vuoto di un modello per Geo-IT3D (Geo-IT3D Model Check).\nCompila i 6 CSV e descriptor.json e aggiungi dem.ts, faults.ts, horizons.ts e units.ts esportati in GOCAD TSurf, in EPSG 6708.\nCodifica UTF-8 senza BOM, fine riga LF, separatore virgola.\nPrima della consegna togli questo file: lo ZIP deve contenere solo gli 11 file del pacchetto, nella radice.\n'); save('template_modello_geoit3d.zip', await z.generateAsync({ type: 'blob' })); });
 }
 
 /* ---------- ricerca codici ---------- */
@@ -585,18 +614,39 @@ function initCodes() {
       // età: rango e colore della Tabella 2; tipi di faglia: colore della Tabella 5
       const sw = n => n && D.colors[n] ? ` · colore <span class="sw" style="background:${esc(D.colors[n])};vertical-align:-2px"></span> ${n}` : '';
       const a = C && f === 'age_up' && C.ages[c], fc = C && f === 'type_fault' && C.fault[c];
-      const more = a ? `<br><small class="mute">${esc(C.rankName[a.r[0]] || '')}${a.r === 'OA' ? ' ed età-piano' : ''}${sw(a.c)}</small>` : fc ? `<br><small class="mute">${esc(C.kinematics[fc])}${sw(fc)}</small>` : '';
-      rows.push([c, (col ? `<span class="sw" style="background:${esc(D.colors[c] || '#fff')};margin-right:8px;vertical-align:-2px"></span>${esc(D.colors[c] || '')}` : esc(L[0])) + more, L[1], (c + ' ' + (col ? D.colors[c] : L[0])).toLowerCase(), F[f]]);
+      const inh = a && !a.c ? Object.entries(C.ages).filter(([, x]) => x.c && x.b >= a.b && x.t <= a.t).sort((p, q) => (p[1].b - p[1].t) - (q[1].b - q[1].t))[0] : null;
+      const nocol = a && !a.c ? (inh ? `<br><small class="mute">nessun colore proprio nella Tabella 2: si usa quello di ${esc(inh[0])} ${esc((D.labels[inh[0]] || [''])[0])}${sw(inh[1].c)}</small>` : '<br><small class="mute">la Tabella 2 non prevede un colore per questa età</small>') : '';
+      const more = a ? `<br><small class="mute">${esc(C.rankName[a.r[0]] || '')}${a.r === 'OA' ? ' ed età-piano' : ''}${sw(a.c)}</small>` + nocol : fc ? `<br><small class="mute">${esc(C.kinematics[fc])}${sw(fc)}</small>` : '';
+      const it = glossTerm(c); rows.push([c, (it ? `<b>${esc(it)}</b> · ` : '') + (col ? `<span class="sw" style="background:${esc(D.colors[c] || '#fff')};margin-right:8px;vertical-align:-2px"></span>${esc(D.colors[c] || '')}` : esc(L[0])) + more, L[1], (c + ' ' + (col ? D.colors[c] : L[0]) + ' ' + (it || '')).toLowerCase(), F[f], it]);
     }
     const seen = new Set(), uniq = rows.filter(r => { const key = r[0] + r[4]; if (seen.has(key)) return false; seen.add(key); return true; });
     const hit = s ? uniq.filter(r => r[3].includes(s)) : uniq, show = hit.slice(0, 250);
     $('#cInfo').textContent = hit.length + (hit.length === 1 ? ' codice' : ' codici') + (hit.length > 250 ? ', ne mostro 250: affina la ricerca' : '');
-    $('#cRows').innerHTML = show.length ? show.map(r => `<tr><td>${esc(r[0])}</td><td>${r[1]}${k === '*' ? `<br><small class="mute">${esc(r[4])}</small>` : ''}</td><td>${/^https?:\/\//.test(r[2]) ? `<a href="${esc(r[2])}">apri</a>` : '<span class="mute">–</span>'}</td></tr>`).join('') : '<tr><td colspan="3">Nessun codice trovato. Prova con una parola in inglese.</td></tr>';
+    $('#cRows').innerHTML = show.length ? show.map(r => `<tr><td>${esc(r[0])}</td><td>${r[1]}${k === '*' ? `<br><small class="mute">${esc(r[4])}</small>` : ''}</td><td>${r[5] ? glossLink(r[5], 'glossario') : ''}${r[5] && /^https?:\/\//.test(r[2]) ? ' · ' : ''}${/^https?:\/\//.test(r[2]) ? `<a href="${esc(r[2])}">vocabolario</a>` : r[5] ? '' : '<span class="mute">–</span>'}</td></tr>`).join('') : '<tr><td colspan="3">Nessun codice trovato. Prova con un altro termine, in italiano o in inglese.</td></tr>';
   };
   sel.addEventListener('change', draw); q.addEventListener('input', draw); draw();
 }
 
 /* ---------- navigazione ---------- */
-const navSync = () => { const h = location.hash.slice(1) || 'verifica'; document.querySelectorAll('header.top nav a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + h)); };
-window.addEventListener('hashchange', navSync); navSync();
+// la voce del menu segue la sezione che si sta leggendo; esito e anteprima appartengono a "Verifica"
+{
+  const links = [...document.querySelectorAll('header.top nav a')], top = $('#toTop');
+  const owner = { esito: 'verifica', vista: 'verifica' };
+  let tick = 0;
+  const sync = () => {
+    tick = 0;
+    const y = 110, secs = [...document.querySelectorAll('main > section[id]')].filter(s => !s.hidden);
+    let cur = secs[0] && secs[0].id;
+    for (const s of secs) if (s.getBoundingClientRect().top <= y) cur = s.id;
+    // in fondo alla pagina vale l'ultima sezione
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4 && secs.length) cur = secs[secs.length - 1].id;
+    const id = owner[cur] || cur;
+    links.forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + id));
+    if (top) top.hidden = scrollY < 600;
+  };
+  addEventListener('scroll', () => { if (!tick) tick = requestAnimationFrame(sync); }, { passive: true });
+  addEventListener('resize', sync); addEventListener('hashchange', sync); sync();
+  if (top) top.addEventListener('click', () => { scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); $('.brand').focus({ preventScroll: true }); });
+  const an = $('#anno'); if (an) an.textContent = new Date().getFullYear();
+}
 }
