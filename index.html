@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geo-IT3D Check</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE strumento di lavoro istituzionale e preciso, come un portale di servizio: niente vetrina, tutto azione
+   IDEA il banco di controllo di un pacchetto dati: si posa il modello, si legge il verbale, si corregge, si riparte
+   PICTURE la zona di caricamento come piano di lavoro con il blocco diagramma; dopo la verifica, la matrice file × controlli e il modello 3D
+   COLOUR testata blu notte come i portali del Servizio Geologico, bianco, fascia dei colori delle unità; rosso faglia per gli errori, ocra per gli avvisi, verde per i superati
+   TYPE Barlow Condensed per titoli e numeri, Barlow per il testo
+   LAYOUT testata e caricamento in un solo schermo; risultati: esito e azioni in alto, matrice, dettagli, 3D */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10161d);--ink:light-dark(#18202a,#e8ecf1);--mute:light-dark(#566170,#a3adba);--line:light-dark(#d8dde4,#2a333f);--panel:light-dark(#f3f5f8,#18212b);--navy:#0f2a40;--navy2:#163a57;--err:light-dark(#c62f1c,#ff6e5a);--warn:light-dark(#a86a00,#f0b54a);--ok:light-dark(#1d7a46,#4fc483);--errb:light-dark(#fde9e6,#3a1a16);--warnb:light-dark(#fff3d9,#33280f);--okb:light-dark(#e3f4ea,#12291c)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:70px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit;text-underline-offset:3px}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;letter-spacing:-.01em;line-height:1.05;text-wrap:balance;margin:0}
+h2{font-size:clamp(28px,3.4vw,38px);margin-bottom:8px}
+h3{font-size:21px}
+p{margin:0 0 12px;max-width:72ch}
+code{font:13.5px ui-monospace,Menlo,Consolas,monospace;background:var(--panel);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.mute{color:var(--mute)}
+:focus-visible{outline:3px solid #f08a24;outline-offset:2px}
+header.top{background:var(--navy);color:#fff;position:sticky;top:0;z-index:20}
+header.top .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px 22px;min-height:58px}
+.brand{font:700 23px "Barlow Condensed",sans-serif;text-decoration:none;color:#fff;display:flex;align-items:center;gap:10px;margin-right:auto}
+.brand svg{width:30px;height:26px}
+.brand small{font:500 14px Barlow,sans-serif;color:#b9c7d6}
+header.top nav{display:flex;flex-wrap:wrap;gap:0 18px}
+header.top nav a{color:#dfe7ef;text-decoration:none;font-weight:500;min-height:44px;display:inline-flex;align-items:center}
+header.top nav a:hover,header.top nav a[aria-current]{color:#fff;box-shadow:inset 0 -3px 0 #f08a24}
+.strata{height:7px;background:linear-gradient(90deg,#f3dc86 0 16%,#e9b56f 16% 31%,#c8d898 31% 47%,#9fc6aa 47% 62%,#9cc3e0 62% 76%,#b9a8d2 76% 90%,#e4572e 90%)}
+.hero{background:linear-gradient(180deg,var(--navy) 0,var(--navy2) 100%);color:#fff;padding:clamp(26px,4vw,52px) 0 clamp(28px,4vw,56px)}
+.hero .grid{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:28px 48px;align-items:center}
+.hero h1{font-size:clamp(40px,5.4vw,68px);line-height:.98;margin-bottom:14px}
+.hero p{color:#d5dfe9;font-size:18px}
+.hero ul{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px;color:#d5dfe9}
+.hero li::before{content:"";display:inline-block;width:10px;height:10px;background:#f08a24;margin-right:10px}
+.drop{background:#fff;color:#18202a;border:3px dashed #8aa3b8;padding:22px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;justify-items:center;text-align:center;transition:border-color .2s,background .2s;position:relative}
+.drop.over{border-color:#f08a24;background:#fff8ef}
+.drop svg.blk{width:min(100%,340px);height:auto}
+.drop b{font:700 25px "Barlow Condensed",sans-serif;display:block}
+.drop .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.drop small{color:#566170}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;font:600 16px Barlow,sans-serif;border:2px solid currentColor;background:transparent;color:inherit;cursor:pointer;text-decoration:none}
+.btn.main{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn.main:hover{background:#f08a24;border-color:#f08a24}
+.btn:hover{border-color:#f08a24}
+.btn[disabled]{opacity:.45;cursor:default}
+.drop .btn{color:#18202a}
+.drop .btn.main{color:#fff}
+.busy{display:none;font-weight:600}
+.drop.loading .busy{display:block}
+section.band{padding:clamp(28px,4vw,52px) 0}
+.alt{background:var(--panel)}
+.verdict{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px 40px;align-items:start}
+.vhead{border-left:10px solid var(--c);padding:6px 0 6px 18px}
+.vhead h2{font-size:clamp(32px,4.2vw,50px);margin:0 0 6px}
+.vhead p{margin:0}
+.counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}
+.counts button{font:inherit;color:inherit;text-align:left;background:var(--b);border:2px solid transparent;padding:10px 14px;cursor:pointer}
+.counts button[aria-pressed=true]{border-color:var(--ink)}
+.counts b{display:block;font:700 40px/1 "Barlow Condensed",sans-serif;color:var(--c)}
+.actions{display:grid;gap:10px;border:2px solid var(--ink);padding:16px;background:var(--bg)}
+.actions h3{margin-bottom:2px}
+.actions .btn{width:100%;justify-content:flex-start}
+.fixlog{font-size:14px;color:var(--mute);margin:0;padding-left:18px}
+.mx{overflow-x:auto;margin-top:26px;border:1px solid var(--line)}
+.mx table{border-collapse:collapse;width:100%;font-size:14px}
+.mx th,.mx td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+.mx th{background:var(--panel);font-weight:600;position:sticky;top:0}
+.mx td:first-child,.mx th:first-child{text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;position:sticky;left:0;background:var(--bg)}
+.mx th:first-child{background:var(--panel)}
+.dot{display:inline-grid;place-items:center;width:26px;height:26px;font-weight:700;font-size:14px;border-radius:50%}
+.dot.ok{background:var(--okb);color:var(--ok)}.dot.warn{background:var(--warnb);color:var(--warn)}.dot.err{background:var(--errb);color:var(--err)}
+.dot.na{color:var(--line)}
+.mx a{text-decoration:none}
+.secs{display:grid;gap:14px;margin-top:26px}
+.sec{border:1px solid var(--line);background:var(--bg)}
+.sec>summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 16px;cursor:pointer;list-style:none;min-height:56px}
+.sec>summary::-webkit-details-marker{display:none}
+.sec>summary h3{font-size:22px}
+.sec>summary span.mute{font-size:14px;display:block}
+.tally{display:flex;gap:6px;font:700 15px "Barlow Condensed",sans-serif}
+.tally i{font-style:normal;padding:2px 9px}
+.tally .e{background:var(--errb);color:var(--err)}.tally .w{background:var(--warnb);color:var(--warn)}.tally .o{background:var(--okb);color:var(--ok)}
+.items{list-style:none;margin:0;padding:0 16px 12px}
+.items li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.items li .f{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;color:var(--mute)}
+.items .tag{display:inline-block;font-size:12.5px;padding:0 7px;margin-left:6px;border:1px solid var(--line);color:var(--mute)}
+.items .fx{display:inline-block;font-size:12.5px;padding:0 7px;margin-left:6px;background:var(--okb);color:var(--ok)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:24px}
+.view3d{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:0;border:2px solid var(--ink);margin-top:10px}
+.stage{position:relative;height:min(66vh,560px);min-height:340px;background:radial-gradient(circle at 50% 30%,#2b4560,#0d1a26)}
+.stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;cursor:grab}
+.stage .hint{position:absolute;left:12px;bottom:10px;color:#cbd6e2;font-size:13.5px;background:rgba(0,0,0,.35);padding:3px 10px}
+.stage .nolib{position:absolute;inset:0;display:grid;place-items:center;color:#fff;padding:20px;text-align:center}
+.side{padding:14px 16px;border-left:2px solid var(--ink);display:flex;flex-direction:column;gap:14px;background:var(--bg)}
+.side label{display:flex;align-items:center;gap:10px;min-height:36px;cursor:pointer}
+.side input[type=checkbox]{width:20px;height:20px;accent-color:#f08a24}
+.side input[type=range]{width:100%;accent-color:#f08a24}
+.sw{width:14px;height:14px;border:1px solid #18202a;display:inline-block}
+.pick{font-size:14px;border-top:1px solid var(--line);padding-top:10px}
+.pick table{width:100%;border-collapse:collapse;font-size:13.5px}
+.pick td{padding:3px 0;vertical-align:top;border-bottom:1px solid var(--line)}
+.pick td:first-child{color:var(--mute);padding-right:8px;white-space:nowrap}
+.pick td:last-child{overflow-wrap:anywhere}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:16px}
+.card{border:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column}
+.card .thumb{height:8px;background:var(--c)}
+.card .in{padding:16px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
+.card p{margin:0;color:var(--mute);font-size:15px}
+.card .cols{display:flex;flex-wrap:wrap;gap:4px}
+.card .cols code{font-size:12.5px}
+.card .act{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px;padding-top:6px}
+.lookup{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:10px;margin:14px 0}
+.lookup select,.lookup input{font:inherit;font-size:16px;padding:10px 12px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:0;min-height:46px;width:100%}
+.tbl{overflow:auto;max-height:440px;border:1px solid var(--line)}
+.tbl table{border-collapse:collapse;width:100%;font-size:14.5px}
+.tbl th,.tbl td{text-align:left;padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl th{position:sticky;top:0;background:var(--panel)}
+.tbl td:first-child{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;white-space:nowrap}
+.steps{counter-reset:s;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px}
+.steps li{border-top:4px solid var(--navy);padding-top:10px}
+:root[data-theme=dark] .steps li{border-top-color:#f08a24}
+.steps li::before{counter-increment:s;content:counter(s);font:700 34px/1 "Barlow Condensed",sans-serif;color:#f08a24;display:block;margin-bottom:4px}
+.steps p{color:var(--mute);margin:4px 0 0;font-size:15px}
+footer{background:var(--navy);color:#c8d4e0;padding:24px 0;font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 30px}
+footer a{color:#fff}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50;max-width:90vw}
+.toast.on{opacity:1}
+[hidden]{display:none!important}
+@media(max-width:900px){.hero .grid,.verdict{grid-template-columns:minmax(0,1fr)}.view3d{grid-template-columns:minmax(0,1fr)}.side{border-left:0;border-top:2px solid var(--ink)}}
+@media(max-width:600px){.counts b{font-size:32px}.lookup{grid-template-columns:minmax(0,1fr)}.brand small{display:none}.stage{height:58vh}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#verifica"><svg viewBox="0 0 30 26" aria-hidden="true"><path d="M2 9 15 2l13 7-13 7z" fill="#c8d898"/><path d="M2 9v8l13 7v-8z" fill="#e9b56f"/><path d="M28 9v8l-13 7v-8z" fill="#b9a8d2"/><path d="M15 16v8" stroke="#e4572e" stroke-width="2"/></svg>Geo-IT3D Check <small>prepara e verifica i modelli 3D</small></a>
+    <nav aria-label="Sezioni"><a href="#verifica">Verifica</a><a href="#modelli">Modelli di file</a><a href="#codici">Codici</a><a href="#guida">Guida</a></nav>
+  </div>
+</header>
+<div class="strata" aria-hidden="true"></div>
+
+<main>
+<section class="hero" id="verifica">
+  <div class="wrap grid">
+    <div>
+      <h1>Il tuo modello 3D è pronto per Geo-IT3D?</h1>
+      <p>Carica il pacchetto del modello: in pochi secondi sai cosa manca, cosa è sbagliato e come correggerlo, con le stesse regole del validatore <a href="https://github.com/BaterHub/check-GeoIT3D-model" style="color:#fff">check-GeoIT3D-model</a>.</p>
+      <ul>
+        <li>11 file, struttura dei CSV, codici, ID, geometrie GOCAD, metadati</li>
+        <li>correzioni automatiche e pacchetto corretto da scaricare</li>
+        <li>anteprima 3D cliccabile del modello</li>
+        <li>tutto resta nel tuo browser: nessun file viene inviato</li>
+      </ul>
+    </div>
+    <div class="drop" id="drop" tabindex="-1">
+      <svg class="blk" viewBox="0 0 340 150" aria-hidden="true">
+        <path d="M40 60 170 20 300 60 170 100z" fill="#d6e2b4" stroke="#18202a" stroke-width="2"/>
+        <path d="M40 60v40l130 40v-40z" fill="#e9b56f" stroke="#18202a" stroke-width="2"/><path d="M40 80l130 40" stroke="#18202a"/><path d="M40 70l130 40" stroke="#18202a" opacity=".5"/>
+        <path d="M300 60v40l-130 40v-40z" fill="#b9a8d2" stroke="#18202a" stroke-width="2"/><path d="M300 80l-130 40" stroke="#18202a"/>
+        <path d="M110 80 125 128" stroke="#e4572e" stroke-width="3.5"/><path d="M110 80 240 40" stroke="#e4572e" stroke-width="3" stroke-dasharray="7 5"/>
+        <path d="M150 62c30-10 60-12 95-6" fill="none" stroke="#2f6fb3" stroke-width="4" stroke-linecap="round"/>
+      </svg>
+      <div><b>Trascina qui la cartella o lo ZIP del modello</b><small>dem.ts, faults.ts, horizons.ts, units.ts, i 6 CSV e descriptor.json</small></div>
+      <div class="row">
+        <label class="btn main" for="inZip">Scegli ZIP o file</label>
+        <label class="btn" for="inDir">Scegli una cartella</label>
+        <button class="btn" type="button" id="demo">Prova con un esempio</button>
+      </div>
+      <input type="file" id="inZip" multiple accept=".zip,.csv,.ts,.json" hidden>
+      <input type="file" id="inDir" webkitdirectory directory multiple hidden>
+      <p class="busy" id="busy" role="status">Verifica in corso…</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="esito" hidden>
+  <div class="wrap">
+    <div class="verdict">
+      <div>
+        <div class="vhead" id="vhead"></div>
+        <div class="counts" id="counts"></div>
+      </div>
+      <div class="actions" id="actions">
+        <h3>Cosa puoi fare adesso</h3>
+        <button class="btn main" type="button" id="dlFix">Scarica il pacchetto corretto (.zip)</button>
+        <ul class="fixlog" id="fixlog"></ul>
+        <button class="btn" type="button" id="dlRep">Scarica il verbale (.txt)</button>
+        <button class="btn" type="button" id="cpRep">Copia il verbale</button>
+        <button class="btn" type="button" id="again">Verifica un altro pacchetto</button>
+      </div>
+    </div>
+    <h3 style="margin-top:30px">Riepilogo per file</h3>
+    <div class="mx" id="matrix"></div>
+    <div class="filters" id="filt"></div>
+    <div class="secs" id="secs"></div>
+  </div>
+</section>
+
+<section class="band alt" id="vista" hidden>
+  <div class="wrap">
+    <h2>Anteprima 3D</h2>
+    <p class="mute">Le superfici con i colori dei codici CARG. Trascina per ruotare, rotella o due dita per lo zoom, clic su una superficie per leggerne gli attributi.</p>
+    <div class="view3d">
+      <div class="stage" id="stage"><span class="hint">Clic su una superficie per gli attributi</span></div>
+      <div class="side">
+        <div id="layers"></div>
+        <div><label for="ex" style="min-height:0">Esagerazione verticale: <b id="exv">1×</b></label><input type="range" id="ex" min="1" max="10" step="0.5" value="1"></div>
+        <button class="btn" type="button" id="reset3d">Ricentra la vista</button>
+        <div class="pick" id="pick"><span class="mute">Nessuna superficie selezionata.</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="modelli">
+  <div class="wrap">
+    <h2>Modelli di file</h2>
+    <p class="mute">Le intestazioni corrette per ogni file, nell'ordine delle specifiche. Scaricale tutte insieme come punto di partenza.</p>
+    <p><button class="btn main" type="button" id="dlTpl">Scarica i modelli vuoti (.zip)</button></p>
+    <div class="cards" id="tpl"></div>
+  </div>
+</section>
+
+<section class="band alt" id="codici">
+  <div class="wrap">
+    <h2>Cerca un codice</h2>
+    <p class="mute">I valori ammessi per ogni campo codificato, con il significato e il link al vocabolario. Puoi cercare il codice o una parola in inglese (es. <code>sand</code>, <code>normal fault</code>, <code>Pliocene</code>).</p>
+    <div class="lookup"><select id="cField" aria-label="Campo"></select><input id="cQ" type="search" placeholder="Codice o parola" aria-label="Cerca"></div>
+    <p class="mute" id="cInfo" style="font-size:14px;margin:0 0 8px"></p>
+    <div class="tbl"><table><thead><tr><th>Codice</th><th>Significato</th><th>Vocabolario</th></tr></thead><tbody id="cRows"><tr><td colspan="3">Caricamento…</td></tr></tbody></table></div>
+  </div>
+</section>
+
+<section class="band" id="guida">
+  <div class="wrap">
+    <h2>Come si prepara un pacchetto</h2>
+    <ol class="steps">
+      <li><h3>Esporta le superfici</h3><p>DEM, orizzonti, faglie e unità in GOCAD TSurf (.ts). Ogni oggetto si chiama con il suo ID: FLT, SRF o UNT seguito da _XXXX_XXX.</p></li>
+      <li><h3>Compila i 6 CSV</h3><p>Parti dai modelli vuoti. Virgola come separatore, UTF-8 senza BOM, fine riga LF. Codici presi dalle codelist.</p></li>
+      <li><h3>Scrivi descriptor.json</h3><p>Codice, nome, descrizione (oggetto), autore, fonte, DOI, licenza, date ISO 8601 e <code>meta_url</code> a null.</p></li>
+      <li><h3>Verifica e correggi</h3><p>Carica la cartella qui. Scarica il pacchetto corretto e sistema a mano solo quello che richiede una decisione.</p></li>
+      <li><h3>Consegna</h3><p>Il pacchetto è conforme quando non ha errori: gli avvisi sono ammessi. Per l'uso fuori dal visualizzatore c'è <a href="https://github.com/BaterHub/GeoIT3D_to_glTF">GeoIT3D_to_glTF</a>.</p></li>
+    </ol>
+    <h3 style="margin-top:30px">Riferimenti</h3>
+    <ul>
+      <li><a href="https://geo-it3d.isprambiente.it/map">Visualizzatore Geo-IT3D</a></li>
+      <li><a href="https://www.isprambiente.gov.it/it/progetti/cartella-progetti-in-corso/suolo-e-territorio-1/progetto-carg-cartografia-geologica-e-geotematica/linee-guida_sottosuolo_3d_1-2.pdf">Linee guida CARG per la geologia di sottosuolo e 3D (PDF)</a></li>
+      <li><a href="https://github.com/BaterHub/check-GeoIT3D-model">check-GeoIT3D-model</a>: il validatore in Python, anche su <a href="https://colab.research.google.com/github/BaterHub/check-GeoIT3D-model/blob/main/chk_3D.ipynb">Colab</a></li>
+    </ul>
+    <p class="mute" style="font-size:14px">Le voci segnate come "verifica aggiuntiva" non fanno parte del validatore Python: sono controlli in più per trovare problemi prima che lo faccia qualcun altro.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Geo-IT3D Check · strumento open source a cura di Patrizio Petricca, basato su <a href="https://github.com/BaterHub/check-GeoIT3D-model">check-GeoIT3D-model</a></span>
+    <span>Non è un servizio ufficiale. Usa three.js e JSZip (licenza MIT).</span>
+  </div>
+</footer>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="engine.js"></script>
+<script src="example.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
