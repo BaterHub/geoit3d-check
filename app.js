@@ -6,6 +6,27 @@ const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('
 const G = window.GeoCheck;
 let D = null, state = null, filter = 'all', dl = null;
 
+/* ---------- link esterni in una nuova scheda ---------- */
+const ext = a => { if (/^https?:$/.test(a.protocol) && a.hostname && a.hostname !== location.hostname) { a.target = '_blank'; a.rel = 'noopener noreferrer'; } };
+document.querySelectorAll('a[href]').forEach(ext);
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href]'); if (a) ext(a); }, true);
+
+/* ---------- barra di avanzamento ---------- */
+// aspetta che il browser disegni: serve per aggiornare la barra prima dei passaggi lunghi e sincroni
+const frame = () => new Promise(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 80); });
+const prog = {
+  el: $('#prog'), now: 0,
+  show(host) { clearTimeout(this.h); if (host && this.el.parentNode !== host) host.appendChild(this.el); this.el.hidden = false; this.set(0, 'Preparazione…'); },
+  set(p, txt) {
+    this.now = p = Math.max(0, Math.min(100, p));
+    this.el.querySelector('i').style.width = p + '%'; this.el.setAttribute('aria-valuenow', Math.round(p));
+    if (txt !== undefined) { this.el.querySelector('span').textContent = txt; this.el.setAttribute('aria-valuetext', txt); }
+  },
+  hide() { clearTimeout(this.h); this.h = setTimeout(() => { this.el.hidden = true; }, 600); }
+};
+const fmtMB = n => (n / 1048576).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' MB';
+const size = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' kB' : fmtMB(n);
+
 /* ---------- download: capability della pagina o link classico ---------- */
 (async () => { try { if (window.claude && window.claude.use) dl = await window.claude.use('downloads'); } catch (e) { dl = null; } })();
 async function save(name, data) {
@@ -37,36 +58,70 @@ async function readEntries(items) {
   await Promise.all([...items].map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean).map(e => walk(e, '')));
   return out;
 }
+const readBytes = (f, on) => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onprogress = e => on(e.loaded); r.onload = () => res(new Uint8Array(r.result)); r.onerror = () => rej(r.error || new Error('lettura non riuscita: ' + f.name));
+  r.readAsArrayBuffer(f);
+});
+// lettura con avanzamento: 0-80% per i byte letti (0-55% se c'è uno ZIP, poi 55-80% per l'estrazione)
 async function toInput(fileList) {
-  const out = []; let name = '';
-  for (const f of fileList) {
-    const path = f.relPath || f.webkitRelativePath || f.name;
+  const out = [], list = [...fileList], tot = list.reduce((s, f) => s + f.size, 0) || 1, hasZip = list.some(f => /\.zip$/i.test(f.name)), end = hasZip ? 55 : 80;
+  let name = '', done = 0;
+  for (const [k, f] of list.entries()) {
+    const path = f.relPath || f.webkitRelativePath || f.name, lab = list.length > 1 ? `Lettura dei file: ${k + 1} di ${list.length}` : `Lettura di ${f.name}`;
+    const bytes = await readBytes(f, l => prog.set((done + l) / tot * end, `${lab} · ${fmtMB(done + l)} di ${fmtMB(tot)}`));
+    done += f.size; prog.set(done / tot * end);
     if (/\.zip$/i.test(f.name)) {
       if (!window.JSZip) { toast('Lettura ZIP non disponibile: carica i file singoli.'); continue; }
-      const z = await JSZip.loadAsync(await f.arrayBuffer()); name = name || f.name.replace(/\.zip$/i, '');
-      for (const e of Object.values(z.files)) if (!e.dir) out.push({ path: e.name, bytes: await e.async('uint8array') });
-    } else { out.push({ path, bytes: new Uint8Array(await f.arrayBuffer()) }); if (!name && path.includes('/')) name = path.split('/')[0]; }
+      prog.set(end, `Apertura di ${f.name}…`); await frame();
+      const z = await JSZip.loadAsync(bytes); name = name || f.name.replace(/\.zip$/i, '');
+      const ents = Object.values(z.files).filter(e => !e.dir);
+      for (const [i, e] of ents.entries()) {
+        prog.set(end + i / ents.length * (80 - end), `Estrazione dallo ZIP: ${i + 1} di ${ents.length} · ${G.base(e.name)}`);
+        out.push({ path: e.name, bytes: await e.async('uint8array') });
+      }
+    } else { out.push({ path, bytes }); if (!name && path.includes('/')) name = path.split('/')[0]; }
   }
   return { files: out, name: name || 'pacchetto' };
 }
-async function run(input, name) {
-  await ready; if (!D) return;
-  const drop = $('#drop'); drop.classList.add('loading');
-  await new Promise(r => setTimeout(r, 30));
+const busy = on => { $('#drop').classList.toggle('loading', on); document.querySelectorAll('#drop button, #pkg button, #pkg select').forEach(b => { b.disabled = on; }); };
+async function run(input, name, opt = {}) {
+  await ready; if (!D) { prog.hide(); return; }
+  busy(true);
+  prog.set(Math.max(prog.now, 80), 'Verifica delle regole…'); await frame();
   try {
     const R = G.validate(input, D), F = G.fix(input, R);
     state = { input, name, R, F, date: new Date() };
     filter = R.stats.err ? 'err' : 'all';
     render();
     $('#esito').hidden = false;
-    try { build3d(); } catch (e) { console.warn(e); no3d(); } $('#esito').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  } catch (e) { console.error(e); toast('Errore durante la lettura: ' + e.message); }
-  drop.classList.remove('loading');
+    prog.set(94, 'Preparazione dell\'anteprima 3D…'); await frame();
+    try { build3d(); } catch (e) { console.warn(e); no3d(); }
+    prog.set(100, 'Fatto');
+    if (!opt.keep) $('#esito').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  } catch (e) { console.error(e); toast('Errore durante la verifica: ' + e.message); }
+  busy(false); prog.hide();
 }
-const pick = async files => { if (!files.length) return; const { files: f, name } = await toInput(files); if (!f.length) { toast('Nessun file letto.'); return; } run(f, name); };
+// opt.add: i file si aggiungono al pacchetto già caricato (quelli con lo stesso nome vengono sostituiti); opt.as: nome da dare al file
+async function pick(files, opt = {}) {
+  if (!files.length) return;
+  prog.show(opt.add ? $('#pkgProg') : $('#drop')); busy(true);
+  let r;
+  try { r = await toInput(files); } catch (e) { console.error(e); toast('Errore durante la lettura: ' + e.message); busy(false); prog.hide(); return; }
+  if (!r.files.length) { toast('Nessun file letto.'); busy(false); prog.hide(); return; }
+  let input = r.files, name = r.name;
+  if (opt.add && state) {
+    if (opt.as && input.length === 1) input[0].path = opt.as;
+    const nuovi = new Set(input.map(f => G.base(f.path)));
+    input = state.input.filter(f => !nuovi.has(G.base(f.path))).concat(input); name = state.name;
+    if (opt.as && input.length) toast(`Aggiunto ${opt.as}: verifica ripetuta`);
+  }
+  run(input, name, { keep: !!opt.add });
+}
+const redo = input => { prog.show($('#pkgProg')); run(input, state.name, { keep: true }); };
 $('#inZip').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
 $('#inDir').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
-$('#demo').addEventListener('click', () => run(window.GeoExample.build(), 'DEMO (esempio con 6 errori voluti)'));
+$('#demo').addEventListener('click', () => { prog.show($('#drop')); run(window.GeoExample.build(), 'DEMO (esempio con 6 errori voluti)'); });
 {
   const d = $('#drop');
   ['dragenter', 'dragover'].forEach(t => d.addEventListener(t, e => { e.preventDefault(); d.classList.add('over'); }));
@@ -91,8 +146,64 @@ function render() {
   // matrice
   const cols = Object.keys(SEC_SHORT);
   $('#matrix').innerHTML = `<table><thead><tr><th>File</th>${cols.map(c => `<th>${SEC_SHORT[c]}</th>`).join('')}</tr></thead><tbody>${G.REQUIRED.map(f => `<tr><td>${esc(f)}</td>${cols.map(c => { const v = R.files[f] && R.files[f][c]; return `<td>${v ? `<a href="#s-${c}" data-open="${c}" aria-label="${SEC_SHORT[c]}: ${v === 'ok' ? 'superata' : v === 'warn' ? 'avvisi' : 'errori'}"><span class="dot ${v}">${ICON[v]}</span></a>` : '<span class="dot na">·</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  renderPkg();
   renderSecs();
 }
+
+/* ---------- file del pacchetto: mancanti, nomi simili, aggiunte ---------- */
+// parole che fanno pensare a un file anche quando il nome è diverso (es. faglie.ts → faults.ts)
+const HINT = { 'dem.ts': /dem|dtm|topo/i, 'faults.ts': /fault|fagli|flt/i, 'horizons.ts': /horiz|orizz|surf|superf|srf/i, 'units.ts': /unit|unt/i, 'descriptor.json': /descr|meta/i };
+const extOf = n => (n.match(/\.[^.]+$/) || [''])[0].toLowerCase();
+const ignored = p => { const b = G.base(p); return !b || b.startsWith('.') || /__MACOSX/.test(p); };
+// nomi simili (Levenshtein), poi parole chiave; se manca un solo file con quell'estensione
+// e c'è un solo file non previsto con la stessa estensione, propone quello
+function suggest(r, others, missing) {
+  const near = others.map(o => [o, G.lev(o, r)]).filter(([, d]) => d <= Math.max(3, Math.round(r.length * 0.3))).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  const hint = HINT[r] ? others.filter(o => extOf(o) === extOf(r) && HINT[r].test(o)) : [];
+  const strong = [...new Set([...near, ...hint])];
+  if (strong.length) return strong.slice(0, 3);
+  const sameExt = others.filter(o => extOf(o) === extOf(r)), missExt = missing.filter(m => extOf(m) === extOf(r));
+  return sameExt.length === 1 && missExt.length === 1 ? sameExt : [];
+}
+function renderPkg() {
+  const { R, input } = state, have = R.names || {};
+  const missing = G.REQUIRED.filter(r => !have[r]), others = Object.keys(have).filter(n => !G.REQUIRED.includes(n));
+  const used = new Set(Object.values(have));
+  const miss = missing.map(r => {
+    const sug = suggest(r, others, missing);
+    return `<li><span class="dot err">${ICON.err}</span><div><b><code>${esc(r)}</code> non trovato</b>${sug.length ? `<br><span class="mute">Fra i file caricati c'è un nome simile: con un clic lo rinomino e ripeto la verifica.</span>` : ''}
+      <div class="pk-act">${sug.map(o => `<button class="btn sm main" type="button" data-ren="${esc(o)}" data-to="${esc(r)}">Usa ${esc(o)}</button>`).join('')}
+      ${others.length ? `<select data-to="${esc(r)}" aria-label="Scegli il file da usare come ${esc(r)}"><option value="">Scegli fra i file caricati…</option>${others.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>` : ''}
+      <button class="btn sm" type="button" data-add="${esc(r)}">Carica ${esc(r)}</button></div></div></li>`;
+  }).join('');
+  const rows = input.map((f, i) => {
+    const b = G.base(f.path);
+    const st = ignored(f.path) ? ['na', 'ignorato'] : !used.has(f) ? ['warn', 'doppione, non usato'] : G.REQUIRED.includes(b) ? ['ok', 'riconosciuto'] : ['warn', 'non previsto'];
+    const ren = st[1] === 'non previsto' && missing.length ? `<select data-ren-i="${i}" aria-label="Rinomina ${esc(b)}"><option value="">Rinomina in…</option>${missing.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}</select>` : '';
+    return `<tr><td>${esc(f.path)}</td><td>${size(f.bytes.length)}</td><td><span class="st ${st[0]}">${st[1]}</span></td><td><span class="pk-row">${ren}<button class="btn sm" type="button" data-del="${i}" aria-label="Togli ${esc(f.path)}">Togli</button></span></td></tr>`;
+  }).join('');
+  const n = missing.length;
+  $('#pkg').innerHTML = `<details class="sec pk" ${n ? 'open' : ''}><summary><span class="dot ${n ? 'err' : 'ok'}">${n ? ICON.err : ICON.ok}</span><div><h3>${n ? `${n === 1 ? 'Manca 1 file' : `Mancano ${n} file`} su ${G.REQUIRED.length}` : `File del pacchetto: tutti gli ${G.REQUIRED.length} presenti`}</h3><span class="mute">${input.length} file caricati${others.length ? `, ${others.length} non previsti` : ''}. Puoi aggiungere, rinominare o togliere file: la verifica riparte da sola.</span></div><span class="pk-open">${n ? '' : 'Rivedi'}</span></summary>
+    <div class="pk-in">${n ? `<ul class="items pk-miss">${miss}</ul>` : ''}
+    <h4>File caricati</h4>
+    <div class="tbl pk-tbl"><table><thead><tr><th>File</th><th>Dimensione</th><th>Stato</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="pk-act"><button class="btn sm" type="button" data-add="">Aggiungi altri file</button><span class="mute">anche uno ZIP o più file insieme; un file con lo stesso nome sostituisce quello caricato</span></p></div></details>`;
+}
+let addAs = '';
+const renameAt = (i, to) => { const input = state.input.map((f, k) => k === i ? { path: f.path.replace(/[^\\/]*$/, '') + to, bytes: f.bytes } : f); toast(`${G.base(state.input[i].path)} → ${to}: verifica ripetuta`); redo(input); };
+const renameBase = (from, to) => { const i = state.input.findIndex(f => !ignored(f.path) && G.base(f.path) === from); if (i >= 0) renameAt(i, to); };
+$('#pkgWrap').addEventListener('click', e => {
+  if (!state) return;
+  const r = e.target.closest('[data-ren]'); if (r) { renameBase(r.dataset.ren, r.dataset.to); return; }
+  const d = e.target.closest('[data-del]'); if (d) { const i = Number(d.dataset.del), p = state.input[i].path; toast(`Tolto ${G.base(p)}: verifica ripetuta`); redo(state.input.filter((_, k) => k !== i)); return; }
+  const a = e.target.closest('[data-add]'); if (a) { addAs = a.dataset.add; const inp = $('#inAdd'); inp.multiple = !addAs; inp.accept = addAs ? extOf(addAs) + ',.zip' : '.zip,.csv,.ts,.json'; inp.click(); }
+});
+$('#pkgWrap').addEventListener('change', e => {
+  if (!state || !e.target.value) return;
+  if (e.target.dataset.to) renameBase(e.target.value, e.target.dataset.to);
+  else if (e.target.dataset.renI) renameAt(Number(e.target.dataset.renI), e.target.value);
+});
+$('#inAdd').addEventListener('change', e => { pick([...e.target.files], { add: true, as: addAs }); e.target.value = ''; });
 function renderSecs() {
   const { R } = state;
   $('#filt').innerHTML = `<span class="mute">Mostra:</span>` + [['all', 'Tutto'], ['err', 'Solo errori'], ['warn', 'Solo avvisi'], ['ok', 'Solo superate']].map(f => `<button class="btn" type="button" data-f="${f[0]}" aria-pressed="${filter === f[0]}">${f[1]}</button>`).join('');
@@ -137,6 +248,8 @@ function build3d() {
     const ro = new ResizeObserver(size); ro.observe(stage);
     let down = null; renderer.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
     renderer.domElement.addEventListener('pointerup', e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; pickAt(e); });
+    renderer.domElement.addEventListener('pointermove', e => { if (V3.mode !== 'sel' || e.buttons) return; V3.mv = e; if (!V3.raf) V3.raf = requestAnimationFrame(hover); });
+    renderer.domElement.addEventListener('pointerleave', () => { V3.mv = null; hover(); });
     V3 = { renderer, scene, camera, controls, draw, size, root: null, groups: {}, ray: new THREE.Raycaster() };
   }
   if (V3.root) { V3.scene.remove(V3.root); V3.root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
@@ -148,40 +261,113 @@ function build3d() {
     const t = map[0] && R.tables[map[0]], row = t && t.rows.find(r => r.id === s.name), code = row && row[map[1]];
     return (code && D.colors[String(parseInt(code, 10))]) || map[2];
   };
-  const root = new THREE.Group(), groups = {};
+  const TAB = { 'faults.ts': ['main_fault_attributes.csv', 'name_fault'], 'horizons.ts': ['main_horizon_attributes.csv', 'name_surface'], 'units.ts': ['main_unit_attributes.csv', 'name_unit'] };
+  const label = s => { const m = TAB[s.file], t = m && R.tables[m[0]], row = t && t.rows.find(r => r.id === s.name); return (row && row[m[1]]) || ''; };
+  const root = new THREE.Group(), groups = {}, meshes = [];
   for (const s of R.surfaces) {
     if (!s.idx.length) continue;
     const pos = new Float32Array(s.xyz.length);
     for (let k = 0; k < s.xyz.length; k += 3) { pos[k] = (s.xyz[k] - cx) * sc; pos[k + 1] = (s.xyz[k + 2] - cz) * sc; pos[k + 2] = -(s.xyz[k + 1] - cy) * sc; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(s.idx.length > 65535 * 3 ? new THREE.Uint32BufferAttribute(s.idx, 1) : s.idx); g.computeVertexNormals();
-    const dem = s.file === 'dem.ts';
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: color(s), side: THREE.DoubleSide, transparent: dem, opacity: dem ? 0.55 : 1, depthWrite: !dem }));
-    m.userData = s; (groups[s.file] || (groups[s.file] = new THREE.Group())).add(m);
+    const dem = s.file === 'dem.ts', col = color(s);
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide, transparent: dem, opacity: dem ? 0.55 : 1, depthWrite: !dem }));
+    m.userData = { s, col, label: label(s), k: meshes.length };
+    m.visible = s.file !== 'units.ts'; // le unità coprono le superfici: partono spente
+    meshes.push(m); (groups[s.file] || (groups[s.file] = new THREE.Group())).add(m);
   }
-  Object.values(groups).forEach(g => root.add(g)); V3.scene.add(root); V3.root = root; V3.groups = groups;
+  Object.values(groups).forEach(g => root.add(g)); V3.scene.add(root); V3.root = root; V3.groups = groups; V3.meshes = meshes; V3.sel = V3.hov = null;
   const ex = Number($('#ex').value); root.scale.y = ex;
   V3.home = () => { const r = 100 * 0.9; V3.camera.position.set(-r * 0.9, r * 0.75, r * 1.1); V3.controls.target.set(0, 0, 0); V3.controls.update(); V3.draw(); };
   V3.home();
+  // legenda: un gruppo per file, espandibile, con una casella per ogni geometria
   const NAMES = { 'dem.ts': 'Topografia (DEM)', 'faults.ts': 'Faglie', 'horizons.ts': 'Superfici', 'units.ts': 'Unità' };
-  $('#layers').innerHTML = Object.keys(groups).map(f => `<label><input type="checkbox" data-l="${f}" ${f === 'units.ts' ? '' : 'checked'}><span class="sw" style="background:${color(groups[f].children[0].userData)}"></span>${NAMES[f]} <span class="mute">(${groups[f].children.length})</span></label>`).join('');
-  if (groups['units.ts']) groups['units.ts'].visible = false;
-  $('#pick').innerHTML = '<span class="mute">Nessuna superficie selezionata.</span>';
+  const CHEV = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  $('#layers').innerHTML = `<p class="lg-t">Legenda <span class="mute">· apri un gruppo per accendere o spegnere le singole geometrie</span></p>` + Object.keys(NAMES).filter(f => groups[f]).map(f => {
+    const ms = groups[f].children, id = 'lg-' + f.replace('.ts', ''), cols = [...new Set(ms.map(m => m.userData.col))].slice(0, 4);
+    const sw = cols.length > 1 ? `linear-gradient(135deg,${cols.map((c, i) => `${c} ${i / cols.length * 100}% ${(i + 1) / cols.length * 100}%`).join(',')})` : cols[0];
+    return `<div class="lg"><div class="lg-h"><button type="button" class="lg-x" aria-expanded="false" aria-controls="${id}" aria-label="Espandi ${NAMES[f]}">${CHEV}</button><label><input type="checkbox" data-g="${f}"><span class="sw" style="background:${sw}"></span>${NAMES[f]} <span class="mute">(${ms.length})</span></label></div>
+      <ul class="lg-l" id="${id}" hidden>${ms.map(m => { const u = m.userData; return `<li data-k="${u.k}"><input type="checkbox" data-k="${u.k}" aria-label="Mostra ${esc(u.s.name)}"><span class="sw" style="background:${u.col}"></span><button type="button" class="lg-n" data-sel="${u.k}" title="Seleziona ${esc(u.s.name)}"><span>${esc(u.s.name)}</span>${u.label ? `<small>${esc(u.label)}</small>` : ''}</button></li>`; }).join('')}</ul></div>`;
+  }).join('');
+  syncLegend(); showInfo(null); setMode(V3.mode || 'rot');
   requestAnimationFrame(V3.size);
 }
-function pickAt(e) {
+function syncLegend() {
+  if (!V3) return;
+  for (const [f, g] of Object.entries(V3.groups)) {
+    const box = $(`#layers input[data-g="${f}"]`); if (!box) continue;
+    const on = g.children.filter(m => m.visible).length;
+    box.checked = on === g.children.length; box.indeterminate = on > 0 && on < g.children.length;
+  }
+  V3.meshes.forEach(m => { const li = $(`#layers li[data-k="${m.userData.k}"]`); if (!li) return; li.querySelector('input').checked = m.visible; li.classList.toggle('on', m === V3.sel); });
+}
+// scheda degli attributi, ancorata a destra nell'anteprima: non copre la legenda e resta nello stesso posto
+function showInfo(m) {
+  const box = $('#info');
+  if (!m) { box.hidden = true; return; }
+  const u = m.userData, s = u.s, t = { 'faults.ts': 'main_fault_attributes.csv', 'horizons.ts': 'main_horizon_attributes.csv', 'units.ts': 'main_unit_attributes.csv' }[s.file];
+  const row = t && state.R.tables[t] && state.R.tables[t].rows.find(x => x.id === s.name);
+  const val = (k, v) => {
+    if (v === undefined || v === '') return '<span class="mute">–</span>';
+    const hex = /^color_(fault|surface|unit)$/.test(k) && D.colors[String(parseInt(v, 10))];
+    if (hex) return `<span class="sw" style="background:${esc(hex)};margin-right:6px;vertical-align:-2px"></span>${esc(v)} <small>${esc(hex)}</small>`;
+    const L = D.labels[v]; return L && L[0] ? `${esc(v)}<small>${esc(L[0])}</small>` : esc(v);
+  };
+  box.style.setProperty('--c', u.col); $('#infoSw').style.background = u.col;
+  $('#infoT').innerHTML = `<b>${esc(s.name)}</b><span>${u.label ? esc(u.label) + ' · ' : ''}${esc(s.file)}, ${(s.idx.length / 3).toLocaleString('it-IT')} triangoli</span>`;
+  $('#pick').innerHTML = row ? `<table>${Object.entries(row).filter(([k]) => k !== '_line' && k !== 'id').map(([k, v]) => `<tr><td>${esc(k)}</td><td>${val(k, v)}</td></tr>`).join('')}</table>` : `<p class="mute" style="margin:6px 0">${t ? 'Nessuna riga con questo ID in ' + esc(t) + '.' : 'La topografia non ha attributi.'}</p>`;
+  box.hidden = false; $('#pick').scrollTop = 0;
+}
+$('#infoX').addEventListener('click', () => V3 && select(null));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && V3 && V3.sel && !$('#vista').hidden) select(null); });
+const glow = m => { if (m) m.material.emissive.setHex(m === V3.sel ? 0x553300 : m === V3.hov ? 0x1d4152 : 0); };
+function select(m) {
+  const old = V3.sel; V3.sel = m || null; glow(old);
+  if (m) {
+    m.visible = true; glow(m);
+    const li = $(`#layers li[data-k="${m.userData.k}"]`), ul = li && li.parentNode;
+    if (ul && ul.hidden) { ul.hidden = false; const x = ul.previousElementSibling.querySelector('.lg-x'); if (x) x.setAttribute('aria-expanded', 'true'); }
+    if (li) li.scrollIntoView({ block: 'nearest' });
+  }
+  syncLegend(); showInfo(V3.sel); V3.draw();
+}
+function hitAt(e) {
   const r = V3.renderer.domElement.getBoundingClientRect(), p = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   V3.ray.setFromCamera(p, V3.camera);
-  const vis = []; V3.root.traverse(o => { if (o.isMesh && o.parent.visible) vis.push(o); });
-  const hit = V3.ray.intersectObjects(vis, false)[0];
-  vis.forEach(o => o.material.emissive && o.material.emissive.setHex(0));
-  if (!hit) { $('#pick').innerHTML = '<span class="mute">Nessuna superficie selezionata.</span>'; V3.draw(); return; }
-  hit.object.material.emissive.setHex(0x553300); V3.draw();
-  const s = hit.object.userData, t = { 'faults.ts': 'main_fault_attributes.csv', 'horizons.ts': 'main_horizon_attributes.csv', 'units.ts': 'main_unit_attributes.csv' }[s.file];
-  const row = t && state.R.tables[t] && state.R.tables[t].rows.find(x => x.id === s.name);
-  const lab = (k, v) => { const L = D.labels[v]; return L && L[0] ? `${esc(v)} <span class="mute">${esc(L[0])}</span>` : esc(v); };
-  $('#pick').innerHTML = `<b>${esc(s.name)}</b> <span class="mute">${esc(s.file)}, ${(s.idx.length / 3).toLocaleString('it-IT')} triangoli</span>` + (row ? `<table>${Object.entries(row).filter(([k]) => k !== '_line' && k !== 'id').map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v === undefined ? '' : lab(k, v)}</td></tr>`).join('')}</table>` : `<p class="mute" style="margin:6px 0 0">${t ? 'Nessuna riga con questo ID in ' + esc(t) + '.' : 'La topografia non ha attributi.'}</p>`);
+  const hit = V3.ray.intersectObjects(V3.meshes.filter(o => o.visible), false)[0];
+  return hit ? hit.object : null;
 }
-$('#layers').addEventListener('change', e => { const l = e.target.dataset.l; if (l && V3) { V3.groups[l].visible = e.target.checked; V3.draw(); } });
+function pickAt(e) { const m = hitAt(e); select(m && m === V3.sel ? null : m); }
+// passaggio del mouse in modalità freccia: evidenzia la geometria e mostra il nome
+function hover() {
+  V3.raf = 0;
+  const e = V3.mv, m = e && V3.mode === 'sel' ? hitAt(e) : null, tip = $('#tip');
+  if (m !== V3.hov) { const old = V3.hov; V3.hov = m; glow(old); glow(m); V3.draw(); }
+  if (!m) { tip.hidden = true; return; }
+  const r = $('#stage').getBoundingClientRect(), u = m.userData;
+  tip.innerHTML = `<b>${esc(u.s.name)}</b>${u.label ? ' · ' + esc(u.label) : ''}`;
+  tip.style.left = Math.min(e.clientX - r.left + 14, r.width - 200) + 'px'; tip.style.top = (e.clientY - r.top) + 'px'; tip.hidden = false;
+}
+function setMode(mode) {
+  if (!V3) return;
+  V3.mode = mode; V3.controls.enableRotate = mode === 'rot';
+  $('#stage').classList.toggle('sel', mode === 'sel');
+  $('#tSel').setAttribute('aria-pressed', mode === 'sel'); $('#tRot').setAttribute('aria-pressed', mode === 'rot');
+  $('#hint').textContent = mode === 'sel' ? 'Freccia: clic su una superficie o un\'unità per selezionarla · rotella per lo zoom' : 'Trascina per ruotare · clic su una superficie per selezionarla';
+  if (mode !== 'sel') { V3.mv = null; hover(); }
+}
+$('#tSel').addEventListener('click', () => setMode('sel'));
+$('#tRot').addEventListener('click', () => setMode('rot'));
+$('#layers').addEventListener('change', e => {
+  if (!V3) return; const t = e.target;
+  if (t.dataset.g) V3.groups[t.dataset.g].children.forEach(m => { m.visible = t.checked; });
+  else if (t.dataset.k) V3.meshes[t.dataset.k].visible = t.checked;
+  if (V3.sel && !V3.sel.visible) select(null); else { syncLegend(); V3.draw(); }
+});
+$('#layers').addEventListener('click', e => {
+  const x = e.target.closest('.lg-x');
+  if (x) { const open = x.getAttribute('aria-expanded') !== 'true'; x.setAttribute('aria-expanded', open); x.setAttribute('aria-label', (open ? 'Chiudi ' : 'Espandi ') + x.getAttribute('aria-label').replace(/^\S+ /, '')); document.getElementById(x.getAttribute('aria-controls')).hidden = !open; return; }
+  const s = e.target.closest('[data-sel]'); if (s && V3) { const m = V3.meshes[s.dataset.sel]; select(V3.sel === m ? null : m); }
+});
 $('#ex').addEventListener('input', e => { $('#exv').textContent = e.target.value + '×'; if (V3 && V3.root) { V3.root.scale.y = Number(e.target.value); V3.draw(); } });
 $('#reset3d').addEventListener('click', () => V3 && V3.home());
 

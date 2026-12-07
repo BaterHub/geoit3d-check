@@ -70,8 +70,26 @@ header.top nav a[aria-current]::before{content:"";position:absolute;left:.95rem;
 .btn.main:hover{filter:brightness(1.1)}
 .btn[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
-.busy{display:none;font-weight:600}
-.drop.loading .busy{display:block}
+.btn.sm{min-height:36px;padding:0 .95rem;font-size:14px}
+a[target=_blank]:not(.btn)::after{content:"↗"/"";display:inline-block;margin-left:.15em;font-size:.8em;text-decoration:none}
+.prog{width:100%;max-width:440px;display:grid;gap:6px;text-align:left}
+.prog .bar{height:8px;border-radius:var(--pill);background:color-mix(in srgb,var(--accent) 18%,transparent);overflow:hidden}
+.prog .bar i{display:block;height:100%;width:0;border-radius:inherit;background:var(--accent);transition:width .15s}
+.prog span{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.drop.loading .row{pointer-events:none;opacity:.5}
+.pkgwrap{margin-top:26px}
+#pkgProg .prog{max-width:none;margin-top:12px}
+.pk>summary .pk-open{font-weight:600;color:var(--accent-ink)}
+.pk-in{padding:0 16px 16px}
+.pk-in h4{margin:16px 0 8px;font-size:1rem}
+.pk-miss{padding:0}
+.pk-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 0;max-width:none}
+.pk select{font:inherit;font-size:14px;min-height:36px;padding:0 12px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:var(--pill);background:var(--bg);color:var(--ink);max-width:100%}
+.pk-tbl{max-height:320px}
+.pk-tbl td{vertical-align:middle}
+.pk-row{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.st{display:inline-block;font-size:12.5px;font-weight:600;padding:0 9px;border-radius:var(--pill);white-space:nowrap}
+.st.ok{background:var(--okb);color:var(--ok)}.st.warn{background:var(--warnb);color:var(--warn)}.st.na{background:var(--panel);color:var(--mute)}
 section.band{padding:clamp(28px,4vw,52px) 0}
 .alt{background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .verdict{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px 40px;align-items:start}
@@ -116,20 +134,55 @@ section.band{padding:clamp(28px,4vw,52px) 0}
 .items .tag{border:1px solid var(--line);color:var(--mute)}
 .items .fx{background:var(--okb);color:var(--ok)}
 .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:24px}
-.view3d{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:0;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;margin-top:10px;background:var(--bg);box-shadow:var(--shadow)}
-.stage{position:relative;height:min(66vh,560px);min-height:340px;background:radial-gradient(ellipse at 50% 25%,#2c4f62,#080b0f)}
+#vista .wrap{max-width:1640px}
+.view3d{--h3d:clamp(440px,80vh,860px);display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:0;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;margin-top:10px;background:var(--bg);box-shadow:var(--shadow)}
+.stage{position:relative;height:var(--h3d);background:radial-gradient(ellipse at 50% 25%,#2c4f62,#080b0f)}
+.info{position:absolute;top:12px;right:12px;z-index:3;width:min(380px,calc(100% - 24px));max-height:calc(100% - 24px);display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);box-shadow:0 1rem 2.5rem rgba(0,0,0,.35);overflow:hidden}
+.info::before{content:"";height:4px;flex:none;background:var(--c,var(--accent))}
+.info-h{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start;padding:12px 10px 10px 16px;border-bottom:1px solid var(--line)}
+.info-h .sw{width:18px;height:18px;margin-top:4px}
+.info-h b{display:block;font:600 15px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.info-h span{display:block;font-size:14px;color:var(--mute)}
+.info-x{display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:50%;background:none;color:var(--mute);cursor:pointer;font-size:20px;line-height:1}
+.info-x:hover{background:var(--panel);color:var(--ink)}
+.info .pick{overflow:auto;padding:6px 16px 12px;border:0}
 .stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;cursor:grab}
 .stage .hint{position:absolute;left:12px;bottom:10px;color:#d4dde4;font-size:13.5px;background:rgba(0,0,0,.4);padding:3px 12px;border-radius:var(--pill)}
 .stage .nolib{position:absolute;inset:0;display:grid;place-items:center;color:#fff;padding:20px;text-align:center}
-.side{padding:16px 18px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:14px;background:var(--bg)}
+.side{padding:16px 18px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:14px;background:var(--bg);height:var(--h3d);overflow:auto}
+.tools{position:absolute;top:10px;left:10px;z-index:2;display:flex;gap:4px;padding:4px;border-radius:var(--pill);background:rgba(8,11,15,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.tools button{display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:#d4dde4;cursor:pointer;transition:background .2s}
+.tools button:hover{background:rgba(255,255,255,.14)}
+.tools button[aria-pressed=true]{background:#3f87a6;color:#fff}
+.tools svg{width:20px;height:20px}
+.stage.sel canvas{cursor:default}
+.tip{position:absolute;z-index:2;pointer-events:none;transform:translateY(-130%);background:rgba(8,11,15,.88);color:#fff;font-size:13px;padding:3px 10px;border-radius:.4rem;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.lg-t{margin:0 0 4px;font-weight:700;font-size:15px}
+.lg-t .mute{font-weight:400;font-size:13px}
+.lg{border-bottom:1px solid var(--line);padding:2px 0}
+.lg-h{display:flex;align-items:center;gap:2px}
+.lg-h label{flex:1}
+.lg-x{flex:none;display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:50%;background:none;color:var(--mute);cursor:pointer}
+.lg-x:hover{background:var(--panel);color:var(--ink)}
+.lg-x svg{width:14px;height:14px;transition:transform .2s}
+.lg-x[aria-expanded=true] svg{transform:rotate(90deg)}
+.lg-l{list-style:none;margin:0 0 6px;padding:0 0 0 30px;max-height:240px;overflow:auto}
+.lg-l li{display:flex;align-items:center;gap:8px;min-height:34px;padding-left:4px;border-radius:.4rem}
+.lg-l li.on{background:var(--accent-soft)}
+.side .lg-l input{width:18px;height:18px;flex:none}
+.lg-n{flex:1;display:flex;flex-direction:column;align-items:flex-start;padding:4px 4px 4px 0;border:0;background:none;color:var(--ink);font:13px ui-monospace,Menlo,Consolas,monospace;text-align:left;cursor:pointer}
+.lg-n small{font:12px "Titillium Web",system-ui,sans-serif;color:var(--mute)}
+.lg-n:hover span{text-decoration:underline}
 .side label{display:flex;align-items:center;gap:10px;min-height:36px;cursor:pointer}
 .side input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
 .side input[type=range]{width:100%;accent-color:var(--accent)}
 .sw{width:14px;height:14px;border:1px solid rgba(0,0,0,.35);border-radius:.2rem;display:inline-block}
-.pick{font-size:14px;border-top:1px solid var(--line);padding-top:10px}
+.pick{font-size:14px}
 .pick table{width:100%;border-collapse:collapse;font-size:13.5px}
-.pick td{padding:3px 0;vertical-align:top;border-bottom:1px solid var(--line)}
-.pick td:first-child{color:var(--mute);padding-right:8px;white-space:nowrap}
+.pick td{padding:6px 0;vertical-align:top;border-bottom:1px solid var(--line)}
+.pick tr:last-child td{border-bottom:0}
+.pick td small{display:block;color:var(--mute);font-size:12.5px;line-height:1.3}
+.pick td:first-child{color:var(--mute);padding-right:12px;white-space:nowrap;font-size:13px}
 .pick td:last-child{overflow-wrap:anywhere}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:16px}
 .card{border:1px solid var(--line);border-radius:var(--r);background:var(--bg);display:flex;flex-direction:column;overflow:hidden;transition:box-shadow .2s,border-color .2s}
@@ -164,9 +217,9 @@ footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radiu
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 20px;border-radius:var(--pill);font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50;max-width:90vw}
 .toast.on{opacity:1}
 [hidden]{display:none!important}
-@media(max-width:900px){.hero .grid,.verdict{grid-template-columns:minmax(0,1fr)}.view3d{grid-template-columns:minmax(0,1fr)}.side{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:900px){.hero .grid,.verdict{grid-template-columns:minmax(0,1fr)}.view3d{grid-template-columns:minmax(0,1fr)}.side{border-left:0;border-top:1px solid var(--line);height:auto;min-height:0;overflow:visible}}
 @media(max-width:760px){.brand small{display:none}header.top nav a{padding:0 .7rem}header.top nav a[aria-current]::before{left:.7rem;right:.7rem}}
-@media(max-width:600px){.counts b{font-size:2rem}.lookup{grid-template-columns:minmax(0,1fr)}.stage{height:58vh}}
+@media(max-width:600px){.counts b{font-size:2rem}.lookup{grid-template-columns:minmax(0,1fr)}.stage{height:62vh}.info{top:auto;bottom:10px;left:10px;right:10px;width:auto;max-height:58%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -208,7 +261,7 @@ footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radiu
       </div>
       <input type="file" id="inZip" multiple accept=".zip,.csv,.ts,.json" hidden>
       <input type="file" id="inDir" webkitdirectory directory multiple hidden>
-      <p class="busy" id="busy" role="status">Verifica in corso…</p>
+      <div class="prog" id="prog" role="progressbar" aria-label="Avanzamento della verifica" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div class="bar"><i></i></div><span></span></div>
     </div>
   </div></div>
 </section>
@@ -229,6 +282,8 @@ footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radiu
         <button class="btn" type="button" id="again">Verifica un altro pacchetto</button>
       </div>
     </div>
+    <div class="pkgwrap" id="pkgWrap"><div id="pkg"></div><div id="pkgProg"></div></div>
+    <input type="file" id="inAdd" multiple hidden>
     <h3 style="margin-top:30px">Riepilogo per file</h3>
     <div class="mx" id="matrix"></div>
     <div class="filters" id="filt"></div>
@@ -239,14 +294,25 @@ footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radiu
 <section class="band alt" id="vista" hidden>
   <div class="wrap">
     <h2>Anteprima 3D</h2>
-    <p class="mute">Le superfici con i colori dei codici CARG. Trascina per ruotare, rotella o due dita per lo zoom, clic su una superficie per leggerne gli attributi.</p>
+    <p class="mute">Le superfici con i colori dei codici CARG. Con la freccia selezioni una superficie o un'unità e ne leggi gli attributi; con la rotazione giri il modello. Nella legenda puoi aprire ogni gruppo e accendere o spegnere le singole geometrie.</p>
     <div class="view3d">
-      <div class="stage" id="stage"><span class="hint">Clic su una superficie per gli attributi</span></div>
+      <div class="stage" id="stage">
+        <div class="tools" role="toolbar" aria-label="Strumenti della vista 3D">
+          <button type="button" id="tSel" aria-pressed="false" aria-label="Seleziona" title="Seleziona (freccia): clic su una superficie o un'unità"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 3.5 18 11l-5.6 1.4L9.6 18z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m12.6 12.6 4.4 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+          <button type="button" id="tRot" aria-pressed="true" aria-label="Ruota" title="Ruota la vista"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+        <div class="tip" id="tip" hidden></div>
+        <span class="hint" id="hint">Trascina per ruotare · clic su una superficie per selezionarla</span>
+        <aside class="info" id="info" aria-labelledby="infoT" hidden>
+          <div class="info-h"><span class="sw" id="infoSw"></span><div id="infoT"></div><button type="button" class="info-x" id="infoX" aria-label="Chiudi la scheda e deseleziona" title="Chiudi (Esc)">×</button></div>
+          <div class="pick" id="pick"></div>
+        </aside>
+      </div>
       <div class="side">
         <div id="layers"></div>
         <div><label for="ex" style="min-height:0">Esagerazione verticale: <b id="exv">1×</b></label><input type="range" id="ex" min="1" max="10" step="0.5" value="1"></div>
         <button class="btn" type="button" id="reset3d">Ricentra la vista</button>
-        <div class="pick" id="pick"><span class="mute">Nessuna superficie selezionata.</span></div>
+        <p class="mute" style="font-size:13.5px;margin:0">Seleziona una geometria per vederne gli attributi nella scheda accanto alla legenda.</p>
       </div>
     </div>
   </div>

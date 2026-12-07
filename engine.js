@@ -391,6 +391,6 @@
     return o;
   }
 
-  const API = { validate, fix, report, templates, parseTS, parseCSV, decode, REQUIRED, CSV, CODES, BOOL, IDS, DESCRIPTOR };
+  const API = { validate, fix, report, templates, parseTS, parseCSV, decode, base, lev, REQUIRED, CSV, CODES, BOOL, IDS, DESCRIPTOR };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.GeoCheck = API;
 })(typeof self !== 'undefined' ? self : this);
