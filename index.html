@@ -4,160 +4,187 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Geo-IT3D Check</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* VOICE strumento di lavoro istituzionale e preciso, come un portale di servizio: niente vetrina, tutto azione
-   IDEA il banco di controllo di un pacchetto dati: si posa il modello, si legge il verbale, si corregge, si riparte
-   PICTURE la zona di caricamento come piano di lavoro con il blocco diagramma; dopo la verifica, la matrice file × controlli e il modello 3D
-   COLOUR testata blu notte come i portali del Servizio Geologico, bianco, fascia dei colori delle unità; rosso faglia per gli errori, ocra per gli avvisi, verde per i superati
-   TYPE Barlow Condensed per titoli e numeri, Barlow per il testo
-   LAYOUT testata e caricamento in un solo schermo; risultati: esito e azioni in alto, matrice, dettagli, 3D */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10161d);--ink:light-dark(#18202a,#e8ecf1);--mute:light-dark(#566170,#a3adba);--line:light-dark(#d8dde4,#2a333f);--panel:light-dark(#f3f5f8,#18212b);--navy:#0f2a40;--navy2:#163a57;--err:light-dark(#c62f1c,#ff6e5a);--warn:light-dark(#a86a00,#f0b54a);--ok:light-dark(#1d7a46,#4fc483);--errb:light-dark(#fde9e6,#3a1a16);--warnb:light-dark(#fff3d9,#33280f);--okb:light-dark(#e3f4ea,#12291c)}
+/* Stile allineato a CARG-Gate: Titillium Web, accento #3f87a6, striscia CARG a 5 colori, schede arrotondate, pulsanti a pillola.
+   Fondo bianco e testata chiara come il portale; piè di pagina scuro con la striscia in alto.
+   Rosso per gli errori, ocra per gli avvisi, verde per i superati. */
+@font-face{font-family:"Titillium Web";src:url(fonts/TitilliumWeb-Regular.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Titillium Web";src:url(fonts/TitilliumWeb-SemiBold.woff2) format("woff2");font-weight:600;font-display:swap}
+@font-face{font-family:"Titillium Web";src:url(fonts/TitilliumWeb-Bold.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{color-scheme:light dark;
+  --carg-0:#eb6a3a;--carg-1:#ffd617;--carg-2:#d9b991;--carg-3:#c6d99e;--carg-4:#b0d5e5;--carg-ink:#1b1b1b;
+  --carg-striscia:linear-gradient(90deg,var(--carg-0) 0 20%,var(--carg-1) 20% 40%,var(--carg-2) 40% 60%,var(--carg-3) 60% 80%,var(--carg-4) 80%);
+  --bg:light-dark(#ffffff,#0f1419);--ink:light-dark(#1b1b1b,#e8ecf1);--mute:light-dark(#5e656c,#a3adba);--line:light-dark(#e2e5e8,#283039);--panel:light-dark(#f6f7f8,#161d24);
+  --accent:light-dark(#3f87a6,#5fb0d0);--accent-ink:light-dark(#2e6b85,#8ccbe3);--accent-soft:light-dark(rgba(63,135,166,.15),rgba(95,176,208,.18));
+  --head:light-dark(rgba(255,255,255,.86),rgba(15,20,25,.86));--shadow:light-dark(0 1.25rem 3rem rgba(0,0,0,.06),0 1.25rem 3rem rgba(0,0,0,.4));
+  --err:light-dark(#c62f1c,#ff6e5a);--warn:light-dark(#9a6200,#f0b54a);--ok:light-dark(#1d7a46,#4fc483);--errb:light-dark(#fde9e6,#3a1a16);--warnb:light-dark(#fff3d9,#33280f);--okb:light-dark(#e3f4ea,#12291c);
+  --r:1rem;--r-lg:1.5rem;--pill:2rem;--ls-wide:.12em}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html{scroll-padding-top:70px}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
-a{color:inherit;text-underline-offset:3px}
-h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;letter-spacing:-.01em;line-height:1.05;text-wrap:balance;margin:0}
-h2{font-size:clamp(28px,3.4vw,38px);margin-bottom:8px}
-h3{font-size:21px}
+html{scroll-padding-top:84px}
+body{margin:0;background:radial-gradient(ellipse at top left,var(--accent-soft),transparent 45%) no-repeat,var(--bg);color:var(--ink);font:16px/1.5 "Titillium Web",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--accent-ink);text-underline-offset:3px}
+h1,h2,h3{font-family:"Titillium Web",system-ui,sans-serif;font-weight:700;line-height:1.15;text-wrap:balance;margin:0}
+h2{font-size:clamp(1.75rem,1.5rem + .8vw,2.25rem);margin-bottom:8px}
+h3{font-size:1.25rem}
 p{margin:0 0 12px;max-width:72ch}
-code{font:13.5px ui-monospace,Menlo,Consolas,monospace;background:var(--panel);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+code{font:13.5px ui-monospace,Menlo,Consolas,monospace;background:var(--panel);border:1px solid var(--line);padding:0 5px;border-radius:.3rem;overflow-wrap:anywhere}
 .wrap{max-width:1240px;margin:0 auto;padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
 .mute{color:var(--mute)}
-:focus-visible{outline:3px solid #f08a24;outline-offset:2px}
-header.top{background:var(--navy);color:#fff;position:sticky;top:0;z-index:20}
-header.top .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px 22px;min-height:58px}
-.brand{font:700 23px "Barlow Condensed",sans-serif;text-decoration:none;color:#fff;display:flex;align-items:center;gap:10px;margin-right:auto}
-.brand svg{width:30px;height:26px}
-.brand small{font:500 14px Barlow,sans-serif;color:#b9c7d6}
-header.top nav{display:flex;flex-wrap:wrap;gap:0 18px}
-header.top nav a{color:#dfe7ef;text-decoration:none;font-weight:500;min-height:44px;display:inline-flex;align-items:center}
-header.top nav a:hover,header.top nav a[aria-current]{color:#fff;box-shadow:inset 0 -3px 0 #f08a24}
-.strata{height:7px;background:linear-gradient(90deg,#f3dc86 0 16%,#e9b56f 16% 31%,#c8d898 31% 47%,#9fc6aa 47% 62%,#9cc3e0 62% 76%,#b9a8d2 76% 90%,#e4572e 90%)}
-.hero{background:linear-gradient(180deg,var(--navy) 0,var(--navy2) 100%);color:#fff;padding:clamp(26px,4vw,52px) 0 clamp(28px,4vw,56px)}
-.hero .grid{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:28px 48px;align-items:center}
-.hero h1{font-size:clamp(40px,5.4vw,68px);line-height:.98;margin-bottom:14px}
-.hero p{color:#d5dfe9;font-size:18px}
-.hero ul{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px;color:#d5dfe9}
-.hero li::before{content:"";display:inline-block;width:10px;height:10px;background:#f08a24;margin-right:10px}
-.drop{background:#fff;color:#18202a;border:3px dashed #8aa3b8;padding:22px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;justify-items:center;text-align:center;transition:border-color .2s,background .2s;position:relative}
-.drop.over{border-color:#f08a24;background:#fff8ef}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.eyebrow{display:inline-block;margin-bottom:.9rem;padding:.2rem .9rem;border:1px solid var(--line);border-radius:var(--pill);background:var(--panel);color:var(--mute);font-size:.8125rem;font-weight:600;letter-spacing:var(--ls-wide);text-transform:uppercase}
+header.top{background:var(--head);-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);color:var(--ink);position:sticky;top:0;z-index:20;border-bottom:1px solid var(--line);box-shadow:0 .25rem 1rem rgba(0,0,0,.05)}
+header.top .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px 22px;min-height:4.5rem}
+.brand{text-decoration:none;color:var(--ink);display:flex;align-items:center;gap:12px;margin-right:auto}
+.brand svg{width:36px;height:32px;flex:none}
+.brand b{font-size:1.5rem;font-weight:700;line-height:1;letter-spacing:.01em}
+.brand small{border-left:1px solid var(--line);padding-left:12px;font-size:.875rem;line-height:1.25;color:var(--mute)}
+.brand small strong{display:block;color:var(--ink);font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:.8125rem}
+header.top nav{display:flex;flex-wrap:wrap;gap:2px}
+header.top nav a{position:relative;color:var(--mute);text-decoration:none;font-weight:700;min-height:44px;display:inline-flex;align-items:center;padding:0 .95rem;border-radius:var(--pill);transition:color .2s,background .2s}
+header.top nav a:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 5%,transparent)}
+header.top nav a[aria-current]{color:var(--ink);background:color-mix(in srgb,var(--ink) 7%,transparent)}
+header.top nav a[aria-current]::before{content:"";position:absolute;left:.95rem;right:.95rem;bottom:.35rem;height:3px;border-radius:2px;background:var(--accent)}
+.striscia{height:4px;background:var(--carg-striscia)}
+.hero{padding:clamp(22px,3vw,40px) 0 clamp(28px,4vw,48px)}
+.hero .grid{position:relative;display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:28px 44px;align-items:center;padding:clamp(28px,3.5vw,44px) clamp(20px,3vw,40px) clamp(24px,3vw,40px);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--bg);box-shadow:var(--shadow);overflow:hidden;max-width:calc(1240px - 2 * max(4vw,16px));margin:0 auto}
+.hero .grid::before{content:"";position:absolute;inset:0 0 auto;height:6px;background:var(--carg-striscia)}
+.hero-wrap{padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.hero h1{font-size:clamp(2.25rem,1.5rem + 2.6vw,3.25rem);line-height:1.05;margin-bottom:14px}
+.hero p{color:var(--mute);font-size:1.125rem}
+.hero ul{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px}
+.hero li{display:flex;gap:10px;align-items:baseline}
+.hero li::before{content:"";flex:none;width:.5rem;height:.5rem;border-radius:50%;background:var(--accent);transform:translateY(-2px)}
+.drop{background:var(--panel);color:var(--ink);border:2px dashed color-mix(in srgb,var(--accent) 55%,var(--line));border-radius:var(--r);padding:22px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;justify-items:center;text-align:center;transition:border-color .2s,background .2s;position:relative}
+.drop.over{border-color:var(--accent);background:var(--accent-soft)}
 .drop svg.blk{width:min(100%,340px);height:auto}
-.drop b{font:700 25px "Barlow Condensed",sans-serif;display:block}
+.drop b{font-size:1.375rem;font-weight:700;display:block;line-height:1.2}
 .drop .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
-.drop small{color:#566170}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;font:600 16px Barlow,sans-serif;border:2px solid currentColor;background:transparent;color:inherit;cursor:pointer;text-decoration:none}
-.btn.main{background:var(--navy);border-color:var(--navy);color:#fff}
-.btn.main:hover{background:#f08a24;border-color:#f08a24}
-.btn:hover{border-color:#f08a24}
-.btn[disabled]{opacity:.45;cursor:default}
-.drop .btn{color:#18202a}
-.drop .btn.main{color:#fff}
+.drop small{color:var(--mute)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 1.25rem;font:600 15px "Titillium Web",system-ui,sans-serif;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);border-radius:var(--pill);background:var(--bg);color:var(--ink);cursor:pointer;text-decoration:none;transition:filter .2s,background .2s,border-color .2s}
+.btn:hover{background:var(--panel);border-color:var(--accent)}
+.btn.main{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-theme=dark] .btn.main{color:#0f1419}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .btn.main{color:#0f1419}}
+.btn.main:hover{filter:brightness(1.1)}
+.btn[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
 .busy{display:none;font-weight:600}
 .drop.loading .busy{display:block}
 section.band{padding:clamp(28px,4vw,52px) 0}
-.alt{background:var(--panel)}
+.alt{background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .verdict{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px 40px;align-items:start}
-.vhead{border-left:10px solid var(--c);padding:6px 0 6px 18px}
-.vhead h2{font-size:clamp(32px,4.2vw,50px);margin:0 0 6px}
+.vhead{border-left:6px solid var(--c);border-radius:3px;padding:6px 0 6px 18px}
+.vhead h2{font-size:clamp(2rem,1.4rem + 1.8vw,2.75rem);margin:0 0 6px}
 .vhead p{margin:0}
 .counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}
-.counts button{font:inherit;color:inherit;text-align:left;background:var(--b);border:2px solid transparent;padding:10px 14px;cursor:pointer}
-.counts button[aria-pressed=true]{border-color:var(--ink)}
-.counts b{display:block;font:700 40px/1 "Barlow Condensed",sans-serif;color:var(--c)}
-.actions{display:grid;gap:10px;border:2px solid var(--ink);padding:16px;background:var(--bg)}
+.counts button{font:inherit;color:inherit;text-align:left;background:var(--b);border:2px solid transparent;border-radius:var(--r);padding:10px 14px;cursor:pointer}
+.counts button[aria-pressed=true]{border-color:var(--c)}
+.counts b{display:block;font-size:2.5rem;font-weight:700;line-height:1;color:var(--c)}
+.actions{position:relative;display:grid;gap:10px;border:1px solid var(--line);border-radius:var(--r-lg);padding:22px 18px 18px;background:var(--bg);box-shadow:var(--shadow);overflow:hidden}
+.actions::before{content:"";position:absolute;inset:0 0 auto;height:4px;background:var(--carg-striscia)}
 .actions h3{margin-bottom:2px}
 .actions .btn{width:100%;justify-content:flex-start}
 .fixlog{font-size:14px;color:var(--mute);margin:0;padding-left:18px}
-.mx{overflow-x:auto;margin-top:26px;border:1px solid var(--line)}
+.mx{overflow-x:auto;margin-top:26px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)}
 .mx table{border-collapse:collapse;width:100%;font-size:14px}
 .mx th,.mx td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
-.mx th{background:var(--panel);font-weight:600;position:sticky;top:0}
+.mx tr:last-child td{border-bottom:0}
+.mx th{background:var(--panel);font-weight:700;position:sticky;top:0}
 .mx td:first-child,.mx th:first-child{text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;position:sticky;left:0;background:var(--bg)}
 .mx th:first-child{background:var(--panel)}
 .dot{display:inline-grid;place-items:center;width:26px;height:26px;font-weight:700;font-size:14px;border-radius:50%}
 .dot.ok{background:var(--okb);color:var(--ok)}.dot.warn{background:var(--warnb);color:var(--warn)}.dot.err{background:var(--errb);color:var(--err)}
 .dot.na{color:var(--line)}
 .mx a{text-decoration:none}
-.secs{display:grid;gap:14px;margin-top:26px}
-.sec{border:1px solid var(--line);background:var(--bg)}
+.secs{display:grid;gap:12px;margin-top:20px}
+.sec{border:1px solid var(--line);border-radius:var(--r);background:var(--bg);overflow:hidden}
+.sec[open]{box-shadow:var(--shadow)}
 .sec>summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 16px;cursor:pointer;list-style:none;min-height:56px}
+.sec>summary:hover{background:var(--panel)}
 .sec>summary::-webkit-details-marker{display:none}
-.sec>summary h3{font-size:22px}
+.sec>summary h3{font-size:1.25rem}
 .sec>summary span.mute{font-size:14px;display:block}
-.tally{display:flex;gap:6px;font:700 15px "Barlow Condensed",sans-serif}
-.tally i{font-style:normal;padding:2px 9px}
+.tally{display:flex;gap:6px;font-weight:700;font-size:15px}
+.tally i{font-style:normal;padding:1px 10px;border-radius:var(--pill)}
 .tally .e{background:var(--errb);color:var(--err)}.tally .w{background:var(--warnb);color:var(--warn)}.tally .o{background:var(--okb);color:var(--ok)}
 .items{list-style:none;margin:0;padding:0 16px 12px}
 .items li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;padding:9px 0;border-top:1px solid var(--line)}
 .items li .f{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;color:var(--mute)}
-.items .tag{display:inline-block;font-size:12.5px;padding:0 7px;margin-left:6px;border:1px solid var(--line);color:var(--mute)}
-.items .fx{display:inline-block;font-size:12.5px;padding:0 7px;margin-left:6px;background:var(--okb);color:var(--ok)}
+.items .tag,.items .fx{display:inline-block;font-size:12.5px;font-weight:600;padding:0 9px;margin-left:6px;border-radius:var(--pill)}
+.items .tag{border:1px solid var(--line);color:var(--mute)}
+.items .fx{background:var(--okb);color:var(--ok)}
 .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:24px}
-.view3d{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:0;border:2px solid var(--ink);margin-top:10px}
-.stage{position:relative;height:min(66vh,560px);min-height:340px;background:radial-gradient(circle at 50% 30%,#2b4560,#0d1a26)}
+.view3d{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:0;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;margin-top:10px;background:var(--bg);box-shadow:var(--shadow)}
+.stage{position:relative;height:min(66vh,560px);min-height:340px;background:radial-gradient(ellipse at 50% 25%,#2c4f62,#080b0f)}
 .stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;cursor:grab}
-.stage .hint{position:absolute;left:12px;bottom:10px;color:#cbd6e2;font-size:13.5px;background:rgba(0,0,0,.35);padding:3px 10px}
+.stage .hint{position:absolute;left:12px;bottom:10px;color:#d4dde4;font-size:13.5px;background:rgba(0,0,0,.4);padding:3px 12px;border-radius:var(--pill)}
 .stage .nolib{position:absolute;inset:0;display:grid;place-items:center;color:#fff;padding:20px;text-align:center}
-.side{padding:14px 16px;border-left:2px solid var(--ink);display:flex;flex-direction:column;gap:14px;background:var(--bg)}
+.side{padding:16px 18px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:14px;background:var(--bg)}
 .side label{display:flex;align-items:center;gap:10px;min-height:36px;cursor:pointer}
-.side input[type=checkbox]{width:20px;height:20px;accent-color:#f08a24}
-.side input[type=range]{width:100%;accent-color:#f08a24}
-.sw{width:14px;height:14px;border:1px solid #18202a;display:inline-block}
+.side input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+.side input[type=range]{width:100%;accent-color:var(--accent)}
+.sw{width:14px;height:14px;border:1px solid rgba(0,0,0,.35);border-radius:.2rem;display:inline-block}
 .pick{font-size:14px;border-top:1px solid var(--line);padding-top:10px}
 .pick table{width:100%;border-collapse:collapse;font-size:13.5px}
 .pick td{padding:3px 0;vertical-align:top;border-bottom:1px solid var(--line)}
 .pick td:first-child{color:var(--mute);padding-right:8px;white-space:nowrap}
 .pick td:last-child{overflow-wrap:anywhere}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:16px}
-.card{border:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column}
-.card .thumb{height:8px;background:var(--c)}
+.card{border:1px solid var(--line);border-radius:var(--r);background:var(--bg);display:flex;flex-direction:column;overflow:hidden;transition:box-shadow .2s,border-color .2s}
+.card:hover{box-shadow:var(--shadow);border-color:color-mix(in srgb,var(--c) 60%,var(--line))}
+.card .thumb{height:6px;background:var(--c)}
 .card .in{padding:16px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
 .card p{margin:0;color:var(--mute);font-size:15px}
 .card .cols{display:flex;flex-wrap:wrap;gap:4px}
 .card .cols code{font-size:12.5px}
 .card .act{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px;padding-top:6px}
 .lookup{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:10px;margin:14px 0}
-.lookup select,.lookup input{font:inherit;font-size:16px;padding:10px 12px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:0;min-height:46px;width:100%}
-.tbl{overflow:auto;max-height:440px;border:1px solid var(--line)}
+.lookup select,.lookup input{font:inherit;font-size:16px;padding:10px 16px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);background:var(--bg);color:var(--ink);border-radius:var(--pill);min-height:46px;width:100%}
+.lookup select:focus-visible,.lookup input:focus-visible{outline:0;border-color:var(--accent);box-shadow:0 0 0 .2rem var(--accent-soft)}
+.tbl{overflow:auto;max-height:440px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)}
 .tbl table{border-collapse:collapse;width:100%;font-size:14.5px}
 .tbl th,.tbl td{text-align:left;padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:top}
 .tbl th{position:sticky;top:0;background:var(--panel)}
 .tbl td:first-child{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;white-space:nowrap}
-.steps{counter-reset:s;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px}
-.steps li{border-top:4px solid var(--navy);padding-top:10px}
-:root[data-theme=dark] .steps li{border-top-color:#f08a24}
-.steps li::before{counter-increment:s;content:counter(s);font:700 34px/1 "Barlow Condensed",sans-serif;color:#f08a24;display:block;margin-bottom:4px}
+.steps{counter-reset:s;list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:16px}
+.steps li{padding:12px 0 0 16px;border-left:2px solid var(--line);transition:border-color .2s}
+.steps li:hover{border-left-color:var(--accent)}
+.steps li::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:2.25rem;height:2.25rem;border-radius:.4rem;background:var(--c,var(--carg-4));color:var(--carg-ink);font-weight:700;font-size:1.125rem;margin-bottom:8px}
+.steps li:nth-child(1){--c:var(--carg-0)}.steps li:nth-child(2){--c:var(--carg-1)}.steps li:nth-child(3){--c:var(--carg-2)}.steps li:nth-child(4){--c:var(--carg-3)}.steps li:nth-child(5){--c:var(--carg-4)}
 .steps p{color:var(--mute);margin:4px 0 0;font-size:15px}
-footer{background:var(--navy);color:#c8d4e0;padding:24px 0;font-size:14px}
-footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 30px}
-footer a{color:#fff}
-.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50;max-width:90vw}
+footer{position:relative;background:radial-gradient(ellipse at top right,rgba(63,135,166,.14),transparent 55%),radial-gradient(ellipse at bottom left,rgba(63,135,166,.1),transparent 60%),#080b0f;color:rgba(255,255,255,.6);padding:34px 0 30px;font-size:14px;margin-top:0}
+footer::before{content:"";position:absolute;top:0;left:0;right:0;height:4px;background:var(--carg-striscia)}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:14px 30px}
+footer .fbrand{display:block;color:#fff;font-size:1.5rem;font-weight:700;line-height:1.15;margin-bottom:4px}
+footer a{color:rgba(255,255,255,.85);text-decoration:none;transition:color .2s}
+footer a:hover{color:#5fb0d0}
+footer a:focus-visible{outline:2px solid #5fb0d0;outline-offset:3px;border-radius:.25rem}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 20px;border-radius:var(--pill);font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50;max-width:90vw}
 .toast.on{opacity:1}
 [hidden]{display:none!important}
-@media(max-width:900px){.hero .grid,.verdict{grid-template-columns:minmax(0,1fr)}.view3d{grid-template-columns:minmax(0,1fr)}.side{border-left:0;border-top:2px solid var(--ink)}}
-@media(max-width:600px){.counts b{font-size:32px}.lookup{grid-template-columns:minmax(0,1fr)}.brand small{display:none}.stage{height:58vh}}
+@media(max-width:900px){.hero .grid,.verdict{grid-template-columns:minmax(0,1fr)}.view3d{grid-template-columns:minmax(0,1fr)}.side{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:760px){.brand small{display:none}header.top nav a{padding:0 .7rem}header.top nav a[aria-current]::before{left:.7rem;right:.7rem}}
+@media(max-width:600px){.counts b{font-size:2rem}.lookup{grid-template-columns:minmax(0,1fr)}.stage{height:58vh}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#verifica"><svg viewBox="0 0 30 26" aria-hidden="true"><path d="M2 9 15 2l13 7-13 7z" fill="#c8d898"/><path d="M2 9v8l13 7v-8z" fill="#e9b56f"/><path d="M28 9v8l-13 7v-8z" fill="#b9a8d2"/><path d="M15 16v8" stroke="#e4572e" stroke-width="2"/></svg>Geo-IT3D Check <small>prepara e verifica i modelli 3D</small></a>
+    <a class="brand" href="#verifica"><svg viewBox="0 0 30 26" aria-hidden="true"><path d="M2 9 15 2l13 7-13 7z" fill="#c6d99e"/><path d="M2 9v8l13 7v-8z" fill="#d9b991"/><path d="M28 9v8l-13 7v-8z" fill="#b0d5e5"/><path d="M15 16v8" stroke="#eb6a3a" stroke-width="2"/><path d="M2 9 15 2l13 7v8l-13 7-13-7z" fill="none" stroke="#1b1b1b" stroke-width=".8" stroke-linejoin="round"/></svg><b>Geo-IT3D Check</b><small><strong>Modelli geologici 3D</strong>prepara e verifica i pacchetti</small></a>
     <nav aria-label="Sezioni"><a href="#verifica">Verifica</a><a href="#modelli">Modelli di file</a><a href="#codici">Codici</a><a href="#guida">Guida</a></nav>
   </div>
 </header>
-<div class="strata" aria-hidden="true"></div>
 
 <main>
 <section class="hero" id="verifica">
-  <div class="wrap grid">
+  <div class="hero-wrap"><div class="grid">
     <div>
+      <span class="eyebrow">Verifica dei pacchetti</span>
       <h1>Il tuo modello 3D è pronto per Geo-IT3D?</h1>
-      <p>Carica il pacchetto del modello: in pochi secondi sai cosa manca, cosa è sbagliato e come correggerlo, con le stesse regole del validatore <a href="https://github.com/BaterHub/check-GeoIT3D-model" style="color:#fff">check-GeoIT3D-model</a>.</p>
+      <p>Carica il pacchetto del modello: in pochi secondi sai cosa manca, cosa è sbagliato e come correggerlo, con le stesse regole del validatore <a href="https://github.com/BaterHub/check-GeoIT3D-model">check-GeoIT3D-model</a>.</p>
       <ul>
         <li>11 file, struttura dei CSV, codici, ID, geometrie GOCAD, metadati</li>
         <li>correzioni automatiche e pacchetto corretto da scaricare</li>
@@ -167,11 +194,11 @@ footer a{color:#fff}
     </div>
     <div class="drop" id="drop" tabindex="-1">
       <svg class="blk" viewBox="0 0 340 150" aria-hidden="true">
-        <path d="M40 60 170 20 300 60 170 100z" fill="#d6e2b4" stroke="#18202a" stroke-width="2"/>
-        <path d="M40 60v40l130 40v-40z" fill="#e9b56f" stroke="#18202a" stroke-width="2"/><path d="M40 80l130 40" stroke="#18202a"/><path d="M40 70l130 40" stroke="#18202a" opacity=".5"/>
-        <path d="M300 60v40l-130 40v-40z" fill="#b9a8d2" stroke="#18202a" stroke-width="2"/><path d="M300 80l-130 40" stroke="#18202a"/>
-        <path d="M110 80 125 128" stroke="#e4572e" stroke-width="3.5"/><path d="M110 80 240 40" stroke="#e4572e" stroke-width="3" stroke-dasharray="7 5"/>
-        <path d="M150 62c30-10 60-12 95-6" fill="none" stroke="#2f6fb3" stroke-width="4" stroke-linecap="round"/>
+        <path d="M40 60 170 20 300 60 170 100z" fill="#c6d99e" stroke="#1b1b1b" stroke-width="2"/>
+        <path d="M40 60v40l130 40v-40z" fill="#d9b991" stroke="#1b1b1b" stroke-width="2"/><path d="M40 80l130 40" stroke="#1b1b1b"/><path d="M40 70l130 40" stroke="#1b1b1b" opacity=".5"/>
+        <path d="M300 60v40l-130 40v-40z" fill="#b0d5e5" stroke="#1b1b1b" stroke-width="2"/><path d="M300 80l-130 40" stroke="#1b1b1b"/>
+        <path d="M110 80 125 128" stroke="#eb6a3a" stroke-width="3.5"/><path d="M110 80 240 40" stroke="#eb6a3a" stroke-width="3" stroke-dasharray="7 5"/>
+        <path d="M150 62c30-10 60-12 95-6" fill="none" stroke="#3f87a6" stroke-width="4" stroke-linecap="round"/>
       </svg>
       <div><b>Trascina qui la cartella o lo ZIP del modello</b><small>dem.ts, faults.ts, horizons.ts, units.ts, i 6 CSV e descriptor.json</small></div>
       <div class="row">
@@ -183,7 +210,7 @@ footer a{color:#fff}
       <input type="file" id="inDir" webkitdirectory directory multiple hidden>
       <p class="busy" id="busy" role="status">Verifica in corso…</p>
     </div>
-  </div>
+  </div></div>
 </section>
 
 <section class="band" id="esito" hidden>
@@ -272,8 +299,8 @@ footer a{color:#fff}
 
 <footer>
   <div class="wrap">
-    <span>Geo-IT3D Check · a cura di Patrizio Petricca · <a href="https://github.com/BaterHub/geoit3d-check">codice su GitHub</a> · regole dal validatore <a href="https://github.com/BaterHub/check-GeoIT3D-model">check-GeoIT3D-model</a></span>
-    <span><a href="#offline">Versione offline</a> · Usa three.js e JSZip (licenza MIT).</span>
+    <div><span class="fbrand">Geo-IT3D Check</span>a cura di Patrizio Petricca · <a href="https://github.com/BaterHub/geoit3d-check">codice su GitHub</a> · regole dal validatore <a href="https://github.com/BaterHub/check-GeoIT3D-model">check-GeoIT3D-model</a></div>
+    <span><a href="#offline">Versione offline</a> · Usa three.js e JSZip (licenza MIT) e il font Titillium Web (licenza OFL).</span>
   </div>
 </footer>
 <div class="toast" id="toast" role="status"></div>

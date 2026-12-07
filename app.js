@@ -95,7 +95,7 @@ function render() {
 }
 function renderSecs() {
   const { R } = state;
-  $('#filt').innerHTML = `<span class="mute">Mostra:</span>` + [['all', 'Tutto'], ['err', 'Solo errori'], ['warn', 'Solo avvisi'], ['ok', 'Solo superate']].map(f => `<button class="btn" type="button" data-f="${f[0]}" aria-pressed="${filter === f[0]}" style="${filter === f[0] ? 'background:var(--ink);color:var(--bg)' : ''}">${f[1]}</button>`).join('');
+  $('#filt').innerHTML = `<span class="mute">Mostra:</span>` + [['all', 'Tutto'], ['err', 'Solo errori'], ['warn', 'Solo avvisi'], ['ok', 'Solo superate']].map(f => `<button class="btn" type="button" data-f="${f[0]}" aria-pressed="${filter === f[0]}">${f[1]}</button>`).join('');
   document.querySelectorAll('#counts button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === filter));
   $('#secs').innerHTML = R.sections.filter(s => filter === 'all' || s.items.some(i => i.level === filter)).map(s => {
     const n = { err: 0, warn: 0, ok: 0 }; s.items.forEach(i => n[i.level]++);
@@ -144,7 +144,7 @@ function build3d() {
   R.surfaces.forEach(s => { for (let k = 0; k < s.xyz.length; k++) { const a = k % 3, v = s.xyz[k]; if (v < bb[a]) bb[a] = v; if (v > bb[a + 3]) bb[a + 3] = v; } });
   const cx = (bb[0] + bb[3]) / 2, cy = (bb[1] + bb[4]) / 2, cz = (bb[2] + bb[5]) / 2, sc = 100 / Math.max(bb[3] - bb[0], bb[4] - bb[1], 1);
   const color = s => {
-    const map = { 'faults.ts': ['main_fault_attributes.csv', 'color_fault', '#e4572e'], 'horizons.ts': ['main_horizon_attributes.csv', 'color_surface', '#e9b56f'], 'units.ts': ['main_unit_attributes.csv', 'color_unit', '#b9a8d2'], 'dem.ts': [null, null, '#9fb48a'] }[s.file];
+    const map = { 'faults.ts': ['main_fault_attributes.csv', 'color_fault', '#eb6a3a'], 'horizons.ts': ['main_horizon_attributes.csv', 'color_surface', '#d9b991'], 'units.ts': ['main_unit_attributes.csv', 'color_unit', '#b0d5e5'], 'dem.ts': [null, null, '#c6d99e'] }[s.file];
     const t = map[0] && R.tables[map[0]], row = t && t.rows.find(r => r.id === s.name), code = row && row[map[1]];
     return (code && D.colors[String(parseInt(code, 10))]) || map[2];
   };
@@ -187,12 +187,12 @@ $('#reset3d').addEventListener('click', () => V3 && V3.home());
 
 /* ---------- modelli di file ---------- */
 {
-  const T = G.templates(), C = { 'main_fault_attributes.csv': '#e4572e', 'main_fault_derived_attributes.csv': '#e4572e', 'main_fault_kinematics_attributes.csv': '#e4572e', 'main_horizon_attributes.csv': '#e9b56f', 'main_horizon_derived_attributes.csv': '#e9b56f', 'main_unit_attributes.csv': '#b9a8d2', 'descriptor.json': '#9cc3e0' };
+  const T = G.templates(), C = { 'main_fault_attributes.csv': 'var(--carg-0)', 'main_fault_derived_attributes.csv': 'var(--carg-0)', 'main_fault_kinematics_attributes.csv': 'var(--carg-0)', 'main_horizon_attributes.csv': 'var(--carg-2)', 'main_horizon_derived_attributes.csv': 'var(--carg-2)', 'main_unit_attributes.csv': 'var(--carg-3)', 'descriptor.json': 'var(--carg-4)' };
   const D2 = { 'main_fault_attributes.csv': 'Una riga per faglia: nome, tipo, colore, metodi, attiva/sismogenetica/capace.', 'main_fault_derived_attributes.csv': 'Giacitura media delle faglie, interi in gradi (deg).', 'main_fault_kinematics_attributes.csv': 'Rigetti decimali in mm, rake e pitch interi in gradi.', 'main_horizon_attributes.csv': 'Una riga per superficie: contatto, colore, età, unità sopra e sotto.', 'main_horizon_derived_attributes.csv': 'Giacitura media delle superfici, interi in gradi (deg).', 'main_unit_attributes.csv': 'Una riga per unità: tipo, litologie, colore, superfici di tetto e letto, età, evento.', 'descriptor.json': 'Metadati del modello. meta_url resta null, le date in ISO 8601.' };
   $('#tpl').innerHTML = Object.keys(T).map(n => { const cols = G.CSV[n] ? G.CSV[n].cols : Object.keys(G.DESCRIPTOR); return `<div class="card" style="--c:${C[n]}"><div class="thumb"></div><div class="in"><h3 style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15.5px;font-weight:600;overflow-wrap:anywhere">${esc(n)}</h3><p>${esc(D2[n])}</p><div class="cols">${cols.map(c => `<code>${esc(c)}</code>`).join('')}</div><div class="act"><button class="btn" type="button" data-cp="${esc(n)}">Copia ${n.endsWith('.csv') ? "l'intestazione" : 'il modello'}</button></div></div></div>`; }).join('');
   $('#tpl').addEventListener('click', e => { const b = e.target.closest('[data-cp]'); if (b) { const t = T[b.dataset.cp]; (navigator.clipboard ? navigator.clipboard.writeText(t.trim()) : Promise.reject()).then(() => toast('Copiato'), () => toast('Copia non riuscita')); } });
   // versione offline: lo zip si costruisce dai file della pagina stessa, così è sempre aggiornato
-  const APP_FILES = ['index.html', 'app.js', 'engine.js', 'example.js', 'data/domains.js', 'vendor/jszip.min.js', 'vendor/three.min.js', 'vendor/OrbitControls.js'];
+  const APP_FILES = ['index.html', 'app.js', 'engine.js', 'example.js', 'data/domains.js', 'vendor/jszip.min.js', 'vendor/three.min.js', 'vendor/OrbitControls.js', 'fonts/TitilliumWeb-Regular.woff2', 'fonts/TitilliumWeb-SemiBold.woff2', 'fonts/TitilliumWeb-Bold.woff2', 'fonts/OFL.txt'];
   if (location.protocol === 'file:') { const o = $('#offline'); if (o) o.hidden = true; const l = document.querySelector('a[href="#offline"]'); if (l) l.hidden = true; }
   $('#dlApp').addEventListener('click', async e => {
     if (!window.JSZip) return;
