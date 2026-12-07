@@ -4,3 +4,6 @@ Thumbs.db
 !.vscode/extensions.json
 __pycache__/
 *.zip
+
+# materiale di riferimento interno (progetti CARG): non va mai su GitHub
+_riferimenti/
