@@ -21,7 +21,9 @@ async function save(name, data) {
 const copy = t => navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('Verbale copiato'), () => toast('Copia non riuscita')) : toast('Copia non disponibile');
 
 /* ---------- caricamento dati di riferimento ---------- */
-const ready = fetch('data/domains.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => { D = j; initCodes(); return j; })
+// window.GEO_DOMAINS arriva da data/domains.js, così la pagina funziona anche aperta con doppio clic (file://)
+const ready = (window.GEO_DOMAINS ? Promise.resolve(window.GEO_DOMAINS) : Promise.reject(new Error('domains.js mancante')))
+  .then(j => { D = j; initCodes(); return j; })
   .catch(() => { toast('Non riesco a caricare le codelist: ricarica la pagina.'); });
 
 /* ---------- lettura file ---------- */

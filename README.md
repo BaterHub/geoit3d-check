@@ -17,16 +17,21 @@ Tutto gira in locale nel browser: i file non vengono caricati su nessun server.
 | `app.js` | Interfaccia: caricamento file/cartelle/zip, risultati, download, vista 3D, modelli, codici |
 | `engine.js` | Motore `GeoCheck`: `validate`, `fix`, `report`, `templates`, parser CSV e GOCAD |
 | `example.js` | Pacchetto di esempio `DEMO` con 6 errori voluti |
-| `data/domains.json` | Codelist (da `code_domain.csv`), etichette e colori |
+| `data/domains.js` | Codelist (da `code_domain.csv`), etichette e colori (`window.GEO_DOMAINS`) |
 | `vendor/` | three.js 0.147 + OrbitControls, JSZip 3.10.1 (licenza MIT) |
-| `tools/build_domains.py` | Rigenera `data/domains.json` |
+| `tools/build_domains.py` | Rigenera `data/domains.js` |
+
+## Come si apre
+
+- **Online**: con GitHub Pages (Settings → Pages → Deploy from a branch → `main`, `/ (root)`), all'indirizzo
+  https://baterhub.github.io/geoit3d-check/ (il repository deve essere pubblico su un account gratuito).
+- **Offline**: scarica lo zip (Code → Download ZIP), estrailo e apri `index.html` con doppio clic.
+  Non serve installare nulla né avere la connessione.
 
 ## Lavorare in locale (VS Code)
 
-La pagina legge `data/domains.json` con `fetch`, quindi va aperta tramite un server locale, non con doppio clic:
-
-- in VS Code: estensione **Live Server** (suggerita all'apertura della cartella), poi *Go Live*;
-- oppure da terminale: `python -m http.server 8000` e apri http://localhost:8000.
+Basta aprire `index.html` nel browser. Per il ricaricamento automatico mentre modifichi,
+usa l'estensione **Live Server** (suggerita all'apertura della cartella) e *Go Live*.
 
 ## Verifiche
 
