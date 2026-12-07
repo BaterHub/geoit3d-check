@@ -191,6 +191,20 @@ $('#reset3d').addEventListener('click', () => V3 && V3.home());
   const D2 = { 'main_fault_attributes.csv': 'Una riga per faglia: nome, tipo, colore, metodi, attiva/sismogenetica/capace.', 'main_fault_derived_attributes.csv': 'Giacitura media delle faglie, interi in gradi (deg).', 'main_fault_kinematics_attributes.csv': 'Rigetti decimali in mm, rake e pitch interi in gradi.', 'main_horizon_attributes.csv': 'Una riga per superficie: contatto, colore, età, unità sopra e sotto.', 'main_horizon_derived_attributes.csv': 'Giacitura media delle superfici, interi in gradi (deg).', 'main_unit_attributes.csv': 'Una riga per unità: tipo, litologie, colore, superfici di tetto e letto, età, evento.', 'descriptor.json': 'Metadati del modello. meta_url resta null, le date in ISO 8601.' };
   $('#tpl').innerHTML = Object.keys(T).map(n => { const cols = G.CSV[n] ? G.CSV[n].cols : Object.keys(G.DESCRIPTOR); return `<div class="card" style="--c:${C[n]}"><div class="thumb"></div><div class="in"><h3 style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15.5px;font-weight:600;overflow-wrap:anywhere">${esc(n)}</h3><p>${esc(D2[n])}</p><div class="cols">${cols.map(c => `<code>${esc(c)}</code>`).join('')}</div><div class="act"><button class="btn" type="button" data-cp="${esc(n)}">Copia ${n.endsWith('.csv') ? "l'intestazione" : 'il modello'}</button></div></div></div>`; }).join('');
   $('#tpl').addEventListener('click', e => { const b = e.target.closest('[data-cp]'); if (b) { const t = T[b.dataset.cp]; (navigator.clipboard ? navigator.clipboard.writeText(t.trim()) : Promise.reject()).then(() => toast('Copiato'), () => toast('Copia non riuscita')); } });
+  // versione offline: lo zip si costruisce dai file della pagina stessa, così è sempre aggiornato
+  const APP_FILES = ['index.html', 'app.js', 'engine.js', 'example.js', 'data/domains.js', 'vendor/jszip.min.js', 'vendor/three.min.js', 'vendor/OrbitControls.js'];
+  if (location.protocol === 'file:') { const o = $('#offline'); if (o) o.hidden = true; const l = document.querySelector('a[href="#offline"]'); if (l) l.hidden = true; }
+  $('#dlApp').addEventListener('click', async e => {
+    if (!window.JSZip) return;
+    const b = e.currentTarget; b.disabled = true;
+    try {
+      const z = new JSZip();
+      for (const f of APP_FILES) { const r = await fetch(f, { cache: 'no-cache' }); if (!r.ok) throw new Error(f); z.file('geoit3d-check/' + f, await r.arrayBuffer()); }
+      z.file('geoit3d-check/LEGGIMI.txt', 'Geo-IT3D Check, versione offline.\nApri index.html con un doppio clic: funziona senza connessione e i file restano sul tuo computer.\nNon è un servizio ufficiale.\n');
+      await save('geoit3d-check.zip', await z.generateAsync({ type: 'blob' }));
+    } catch (err) { console.warn(err); toast('Download non riuscito: riprova.'); }
+    b.disabled = false;
+  });
   $('#dlTpl').addEventListener('click', async () => { if (!window.JSZip) return; const z = new JSZip(); for (const [n, t] of Object.entries(T)) z.file('modello_geoit3d/' + n, t); z.file('modello_geoit3d/LEGGIMI.txt', 'Intestazioni corrette per i file del pacchetto Geo-IT3D.\nAggiungi dem.ts, faults.ts, horizons.ts e units.ts esportati in GOCAD TSurf.\nCodifica UTF-8 senza BOM, fine riga LF, separatore virgola.\n'); save('modello_geoit3d.zip', await z.generateAsync({ type: 'blob' })); });
 }
 
