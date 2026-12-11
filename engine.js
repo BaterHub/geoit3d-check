@@ -81,6 +81,8 @@
       else if (!cur) continue;
       else if (s.startsWith('name:')) { if (cur.name === null) cur.name = s.split('name:')[1].trim(); }
       else if (s.startsWith('VRTX') || s.startsWith('PVRTX')) { const p = s.split(/\s+/); if (p.length >= 5) { const id = Number(p[1]), x = Number(p[2]), y = Number(p[3]), z = Number(p[4]); if (Number.isInteger(id) && [x, y, z].every(Number.isFinite)) { cur.ids.push(id); cur.xyz.push(x, y, z); } else cur.bad.push(n + 1); } }
+      // ATOM id rif: nuovo vertice che riusa le coordinate del vertice rif
+      else if (/^P?ATOM\b/.test(s)) { const p = s.split(/\s+/), id = Number(p[1]), ref = Number(p[2]), k = cur.ids.indexOf(ref); if (Number.isInteger(id) && k >= 0) { cur.ids.push(id); cur.xyz.push(cur.xyz[3 * k], cur.xyz[3 * k + 1], cur.xyz[3 * k + 2]); cur.atoms = (cur.atoms || 0) + 1; } else cur.bad.push(n + 1); }
       else if (s.startsWith('TRGL')) { const p = s.split(/\s+/); if (p.length >= 4) { const t = [Number(p[1]), Number(p[2]), Number(p[3])]; if (t.every(Number.isInteger)) cur.tri.push(t); else cur.bad.push(n + 1); } }
       else if (s.startsWith('TETRA')) { const p = s.split(/\s+/); if (p.length >= 5) { const t = [1, 2, 3, 4].map(k => Number(p[k])); if (t.every(Number.isInteger)) cur.tet.push(t); else cur.bad.push(n + 1); } }
     }
@@ -442,34 +444,72 @@
       for (const n of ['dem.ts', 'faults.ts', 'horizons.ts', 'units.ts']) {
         if (!txt[n]) continue;
         const text = txt[n].text, lines = text.split('\n'), probs = [], parts = [], fixable = [];
+        // il server apre il file in UTF-8 e riconosce un oggetto solo se la riga comincia con 'GOCAD TSurf'
+        if (txt[n].bom) { probs.push("il file comincia con il BOM: la riga 'GOCAD TSurf' non viene riconosciuta"); fixable.push(1); }
+        if (!txt[n].utf8) { probs.push('il file non è in UTF-8 (ci sono caratteri accentati in un\'altra codifica)'); fixable.push(1); }
         if (/\r/.test(text)) { probs.push('fine riga CRLF: il nome dell\'oggetto verrebbe letto con un carattere in più'); fixable.push(1); }
         if (/^\s*GOCAD\s+TSolid/m.test(text)) probs.push('oggetti GOCAD TSolid (tetraedri): Geo-IT3D legge solo superfici TSurf con TRGL');
+        const first = lines.map(l => l.trim()).find(s => s && !s.startsWith('#'));
+        if (first && !/^GOCAD\s/.test(first)) probs.push(`la prima riga utile è '${first.slice(0, 30)}' invece di 'GOCAD TSurf 1'`);
         let obj = null, inH = false;
         const objs = [];
         lines.forEach((raw, k) => {
           const l = raw.replace(/\r$/, ''), s = l.trim();
-          if (/^GOCAD\s/.test(s)) { obj = { line: k + 1, hdr: false, tface: 0, name: null }; objs.push(obj); inH = false; return; }
+          if (/^GOCAD\s/.test(s)) { obj = { line: k + 1, hdr: false, tface: 0, name: null, end: false, atom: 0 }; objs.push(obj); inH = false; return; }
           if (!obj) return;
           if (/^HEADER\s*\{/.test(s)) { obj.hdr = true; inH = true; if (s.replace(/^HEADER\s*\{/, '').trim()) { probs.push(`riga ${k + 1}: l'intestazione deve andare a capo dopo 'HEADER {'`); } return; }
+          // anche i blocchi PROPERTY_CLASS_HEADER passano dallo stesso lettore dell'intestazione
+          if (/^PROPERTY_CLASS_HEADER\b.*\{/.test(s)) { inH = !s.includes('}'); return; }
           if (inH) {
             // il parser di Geo-IT3D smette di leggere alla riga che contiene '}': se c'è anche il nome, il nome si perde
             if (s.includes('}')) { inH = false; if (/name\s*:/.test(s)) { probs.push(`riga ${k + 1}: il nome e la '}' sono sulla stessa riga, il nome non verrebbe letto`); fixable.push(1); } return; }
-            if (s === '' || s.startsWith('#')) return;
+            // ogni riga dell'intestazione viene divisa in chiave:valore, anche le righe vuote e i commenti
+            if (s === '' || (s.startsWith('#') && !s.includes(':'))) { probs.push(`riga ${k + 1}: ${s ? 'commento' : 'riga vuota'} dentro l'intestazione`); fixable.push(1); return; }
             const nc = (l.match(/:/g) || []).length;
             if (nc !== 1) probs.push(`riga ${k + 1}: nell'intestazione ogni riga deve avere un solo ':' ('${s.slice(0, 40)}')`);
             else if (/^\s*name\s*:/.test(l) && l !== 'name:' + l.split(':')[1].trim()) { probs.push(`riga ${k + 1}: '${s}' ha spazi intorno al nome, che Geo-IT3D legge come parte dell'ID`); fixable.push(1); }
             return;
           }
           if (/^TFACE\b/.test(s)) obj.tface++;
+          else if (/^P?ATOM\b/.test(s)) obj.atom++;
+          else if (/^END$/.test(s)) obj.end = true;
         });
         const noHdr = objs.filter(o => !o.hdr);
         if (noHdr.length) probs.push(`${noHdr.length} oggetti senza blocco 'HEADER { … }' (es. riga ${noHdr[0].line})`);
-        if (probs.length) add(s11, 'warn', n, `Il caricamento si fermerebbe: ${probs.slice(0, 4).join('; ')}${probs.length > 4 ? ` e altri ${probs.length - 4}` : ''}.`, fixable.length === probs.length ? Object.assign({ fix: { tshdr: n } }, BL) : BL);
+        // ATOM: il lettore di Geo-IT3D non le registra come vertici e si ferma sui triangoli che le usano
+        const atoms = objs.reduce((a, o) => a + o.atom, 0);
+        if (atoms) { probs.push(`${atoms} righe ATOM: Geo-IT3D non le sa leggere`); fixable.push(1); }
+        if (probs.length) add(s11, 'warn', n, `Il caricamento si fermerebbe: ${probs.slice(0, 4).join('; ')}${probs.length > 4 ? ` e altri ${probs.length - 4}` : ''}.`, fixable.length === probs.length ? Object.assign({ fix: { tshdr: n, tsatom: atoms ? n : null } }, BL) : BL);
+        const noEnd = objs.filter(o => !o.end);
+        if (noEnd.length) add(s11, 'warn', n, `${noEnd.length} oggetti non finiscono con 'END' (es. quello che inizia alla riga ${noEnd[0].line}): Geo-IT3D li scarterebbe senza avvisare.`, BL);
         const multi = objs.filter(o => o.tface > 1);
-        if (multi.length) parts.push(`${multi.length} oggetti hanno più blocchi TFACE: Geo-IT3D importa solo il primo, il resto della superficie non si vede`);
+        if (multi.length) parts.push(`${multi.length} oggetti hanno più blocchi TFACE: la vista 3D li mostra tutti, ma l'impronta sulla mappa, le quote minime e massime e le interrogazioni usano solo il primo`);
         if (n === 'dem.ts' && objs.length > 1) parts.push(`ci sono ${objs.length} oggetti: Geo-IT3D usa solo il primo come topografia`);
         if (parts.length) add(s11, 'warn', n, parts.join('; ') + '.', X);
-        if (!probs.length && !parts.length) add(s11, 'ok', n, 'Intestazioni GOCAD leggibili da Geo-IT3D', X);
+        if (!probs.length && !parts.length && !noEnd.length) add(s11, 'ok', n, 'Intestazioni GOCAD leggibili da Geo-IT3D', X);
+      }
+      // geometrie: Geo-IT3D lavora in EPSG 6708 dentro un'area fissa, e per ogni oggetto calcola l'impronta in pianta (un poligono)
+      const EXT = [-331278.39, 3846440.97, 865258.04, 5256332.65];
+      for (const n of ['dem.ts', 'faults.ts', 'horizons.ts', 'units.ts']) {
+        const ss = R.surfaces.filter(s => s.file === n); if (!ss.length) continue;
+        const out = [], deg = [], flat = [];
+        for (const s of ss) {
+          const p = s.xyz; let o = false, d = true;
+          for (let k = 0; k < p.length; k += 3) { const x = p[k], y = p[k + 1]; if (x < EXT[0] || x > EXT[2] || y < EXT[1] || y > EXT[3]) o = true; if (Math.abs(x) > 180 || Math.abs(y) > 90) d = false; }
+          if (o) (d ? deg : out).push(s.name);
+          // impronta: se tutti i vertici stanno su una retta in pianta (es. faglia verticale piana) non è un poligono
+          if (p.length >= 3) {
+            let far = 0, fx = p[0], fy = p[1];
+            for (let k = 3; k < p.length; k += 3) { const q = (p[k] - p[0]) ** 2 + (p[k + 1] - p[1]) ** 2; if (q > far) { far = q; fx = p[k]; fy = p[k + 1]; } }
+            const L = Math.sqrt(far); let w = 0;
+            if (L > 0) for (let k = 0; k < p.length; k += 3) { const c = Math.abs((fx - p[0]) * (p[k + 1] - p[1]) - (fy - p[1]) * (p[k] - p[0])) / L; if (c > w) w = c; }
+            if (w < 1e-6) flat.push(s.name);
+          }
+        }
+        if (deg.length) add(s11, 'warn', n, `${deg.length} oggetti hanno coordinate che sembrano gradi (es. ${list(deg, 3)}): Geo-IT3D vuole metri in EPSG 6708 (RDN2008 / UTM 33N).`, BL);
+        if (out.length) add(s11, 'warn', n, `${out.length} oggetti escono dall'area di EPSG 6708 gestita da Geo-IT3D (es. ${list(out, 3)}): controlla il sistema di riferimento, deve essere EPSG 6708 anche se il foglio è in EPSG 6707.`, BL);
+        if (flat.length) add(s11, 'warn', n, `${flat.length} oggetti hanno tutti i vertici allineati in pianta (es. ${list(flat, 3)}), come una faglia verticale perfettamente piana: Geo-IT3D non riesce a calcolarne l'impronta e il caricamento si ferma. Basta uno scostamento minimo di un vertice.`, BL);
+        if (!deg.length && !out.length && !flat.length) add(s11, 'ok', n, 'Coordinate dentro l\'area di EPSG 6708, impronte in pianta calcolabili', X);
       }
       // codici: Geo-IT3D li cerca scritti esattamente come nella codelist (maiuscole, spazi, zeri)
       for (const [n, cols] of Object.entries(CODES)) {
@@ -480,7 +520,9 @@
           const m = {};
           t.rows.forEach(o => { const v = o[c]; if (isNA(v)) return; const key = isColor ? (intLike(v) ? String(Number(v)) : null) : v.trim().toLowerCase(); const k = key && canon.get(key); if (k && k !== v) m[v] = k; });
           const u = Object.keys(m);
-          if (u.length) add(s11, 'warn', n, `Colonna '${c}': ${u.length} codici scritti in modo diverso dalla codelist (${u.slice(0, 4).map(v => `'${v}' → '${m[v]}'`).join(', ')}${u.length > 4 ? ' e altri' : ''}). Il notebook li accetta, ma Geo-IT3D cerca il codice esatto e lascerebbe il campo vuoto.`, { extra: true, fix: { replace: [n, c, m] } });
+          // nel database di Geo-IT3D questi campi sono obbligatori: un codice non trovato ferma il caricamento
+          const must = ['type_fault', 'color_fault', 'color_surface', 'type_unit'].includes(c);
+          if (u.length) add(s11, 'warn', n, `Colonna '${c}': ${u.length} codici scritti in modo diverso dalla codelist (${u.slice(0, 4).map(v => `'${v}' → '${m[v]}'`).join(', ')}${u.length > 4 ? ' e altri' : ''}). Il notebook li accetta, ma Geo-IT3D cerca il codice esatto${must ? ': il campo è obbligatorio e il caricamento si fermerebbe' : ' e lascerebbe il campo vuoto'}.`, Object.assign({ fix: { replace: [n, c, m] } }, must ? BL : { extra: true }));
         }
       }
       // descriptor: Geo-IT3D mostra description.it e description.en
@@ -542,13 +584,27 @@
         let inH = false, c = 0;
         t = t.split('\n').map(l => {
           const s = l.trim();
-          if (/^HEADER\s*\{\s*$/.test(s)) { inH = true; return l; }
+          if (/^HEADER\s*\{\s*$/.test(s) || (/^PROPERTY_CLASS_HEADER\b.*\{/.test(s) && !s.includes('}'))) { inH = true; return l; }
           if (!inH) return l;
           if (s.includes('}')) { inH = false; if (/name\s*:/.test(s)) { c++; const kv = s.replace(/\}\s*$/, '').trim(); return kv.replace(/^name\s*:\s*/, 'name:') + '\n}'; } return l; }
+          // righe vuote e commenti senza ':' dentro l'intestazione: il lettore di Geo-IT3D si fermerebbe
+          if (s === '' || (s.startsWith('#') && !s.includes(':'))) { c++; return null; }
           if (/^name\s*:/.test(s)) { const v = 'name:' + s.replace(/^name\s*:\s*/, ''); if (v !== l) c++; return v; }
           return l;
-        }).join('\n');
+        }).filter(l => l !== null).join('\n');
         if (c) ch.push(`intestazioni GOCAD sistemate (${c})`);
+      }
+      // ATOM id rif → VRTX id x y z con le coordinate del vertice rif (stessa geometria, leggibile da Geo-IT3D)
+      if (n.endsWith('.ts') && all.some(i => i.fix.tsatom === n)) {
+        let xyz = new Map(), c = 0;
+        t = t.split('\n').map(l => {
+          const s = l.trim(), p = s.split(/\s+/);
+          if (/^GOCAD\s/.test(s)) xyz = new Map();
+          else if (/^P?VRTX\b/.test(s) && p.length >= 5) xyz.set(p[1], p.slice(2, 5).join(' '));
+          else if (/^P?ATOM\b/.test(s) && xyz.has(p[2])) { xyz.set(p[1], xyz.get(p[2])); c++; return `VRTX ${p[1]} ${xyz.get(p[2])}`; }
+          return l;
+        }).join('\n');
+        if (c) ch.push(`${c} righe ATOM trasformate in VRTX`);
       }
       if (n === 'descriptor.json') { const js = all.filter(i => i.fix.json); if (js.length) { try { const j = JSON.parse(t.replace(/^\ufeff/, '')); js.forEach(i => { j[i.fix.json[0]] = i.fix.json[1]; ch.push(`${i.fix.json[0]} = ${JSON.stringify(i.fix.json[1])}`); }); t = JSON.stringify(j, null, 2) + '\n'; } catch (e) { } } }
       if (ch.length) { out[n] = enc.encode(t); log.push(`${n}: ${ch.join(', ')}.`); }
