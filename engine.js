@@ -109,6 +109,50 @@
   }
 
   /* ---------- verifica ---------- */
+  // linee guida ISPRA "Struttura della Banca Dati nazionale dei modelli geologici 3D" (doi 10.15161/oar.it/vyn6s-4ra91):
+  // pagina della descrizione di ogni tabella CSV e tabella dei codici di ogni campo codificato
+  const LG_CSV = { 'main_horizon_attributes.csv': ['§3.2', 10], 'main_horizon_derived_attributes.csv': ['§3.2', 16], 'main_fault_attributes.csv': ['§3.2', 16], 'main_fault_derived_attributes.csv': ['§3.2', 18], 'main_fault_kinematics_attributes.csv': ['§3.2', 18], 'main_unit_attributes.csv': ['§3.2', 20], 'main_unit_additional_attributes.csv': ['§3.3', 41], 'main_unit_additional_attributes_coordinates.csv': ['§3.3', 42] };
+  // pagina in cui è descritto ogni campo (dove manca si usa la pagina della tabella)
+  const LG_FIELD = {
+    'main_horizon_attributes.csv': { id: 10, code_model: 11, name_surface: 11, name_model: 11, type_contact: 11, color_surface: 11, color_tone: 14, age_min_surface: 14, age_max_surface: 14, id_ref_unit_down: 15, evaluation_method: 15, observation_method: 15 },
+    'main_horizon_derived_attributes.csv': { id: 16, code_model: 16, mean_dip_azimuth: 16, mean_dip_azimuth_uom: 16, mean_dip: 16, mean_dip_uom: 16, mean_strike: 16, mean_strike_uom: 16 },
+    'main_fault_attributes.csv': { id: 16, code_model: 16, name_fault: 16, name_system: 17, type_fault: 17, color_fault: 17, color_tone: 17, evaluation_method: 17, active_fault: 18, seismogenic_fault: 18, capable_fault: 18 },
+    'main_fault_derived_attributes.csv': { id: 18, code_model: 18, mean_dip_azimuth: 18, mean_dip_azimuth_uom: 18, mean_dip: 18, mean_dip_uom: 18, mean_strike: 18, mean_strike_uom: 18 },
+    'main_fault_kinematics_attributes.csv': { id: 18, code_model: 18, net_slip: 19, net_slip_uom: 19, hor_throw: 19, hor_throw_uom: 19, ver_throw: 19, ver_throw_uom: 19, str_slip: 19, str_slip_uom: 19, heave: 19, heave_uom: 19, dip_slip: 19, dip_slip_uom: 19, rake: 19, rake_uom: 19, pitch: 19, pitch_uom: 19 },
+    'main_unit_attributes.csv': { id: 20, name_unit: 21, name_model: 21, type_unit: 21, type_lithology_main: 21, color_unit: 36, color_tone: 36, id_surface_top: 36, id_surface_bottom: 36, age_up: 36, age_low: 36, type_event_process: 36, type_event_environment: 36 },
+    'main_unit_additional_attributes.csv': { id: 41, elm_number: 41, elm_temperature: 41, elm_temperature_uom: 41, elm_density_uom: 42, elm_vp: 42, elm_vp_uom: 42, elm_vs: 42, elm_vs_uom: 42 },
+    'main_unit_additional_attributes_coordinates.csv': { id: 42, elm_number: 42, elm_longitude: 42, elm_latitude: 42, elm_depth: 42, elm_depth_uom: 42 }
+  };
+  const LG_TAB = [
+    [/\b(type_fault|color_fault)\b/, 'Tabella 5 (Type of faults)', 17],
+    [/\btype_contact\b/, 'Tabella 1 (Contact types)', 11],
+    [/\b(color_surface|color_unit|age_\w+)\b|\betà/, 'Tabella 2 (Colors for geochronology)', 12],
+    [/litolog|rocc[ei]a? (plutonic|vulcanic|metamorfic)/i, 'Tabella 7 (Lithounit types)', 22],
+    [/\bevaluation_method\b/, 'Tabella 3 (Evaluation method)', 15],
+    [/\bobservation_method\b/, 'Tabella 4 (Observation method)', 15],
+    [/\btype_unit\b/, 'Tabella 6 (Type geologic units)', 21],
+    [/\btype_lithology_\w+/, 'Tabella 7 (Lithounit types)', 22],
+    [/\btype_event_process\b/, 'Tabella 8 (Event process)', 37],
+    [/\btype_event_environment\b/, 'Tabella 9 (Event environment)', 38]
+  ];
+  function guideRef(sec, file, msg) {
+    const p = [], m = msg || '';
+    if (sec === 'file') p.push('§4.1, Tabella 13, pag. 44', '§4.3, pag. 47');
+    else if (sec === 'codifica') p.push('§4.1, Tabella 13 (ASCII UTF-8, fine riga LF), pag. 44');
+    else if (sec === 'gocad') p.push('§3.1, pag. 6');
+    else if (sec === 'descriptor') p.push('§4.1.1, pag. 45');
+    else if (sec === 'id') p.push('§3.4, Tabella 12, pag. 43');
+    else if (sec === 'geoit3d') { if (/ZIP/.test(m)) p.push('§4.1, pag. 44'); else if (/\.ts$/.test(file || '')) p.push('§3.1, pag. 6'); }
+    if (['struttura', 'numeri', 'booleani', 'codici', 'id', 'carg'].includes(sec) && LG_CSV[file]) {
+      // il campo citato per primo nel messaggio, se le linee guida lo descrivono
+      const F = LG_FIELD[file] || {}; let best = null, at = Infinity;
+      for (const k of Object.keys(F)) { const r = new RegExp(`(^|[^a-z_])${k}(?![a-z_])`).exec(m); if (r && (r.index < at || (r.index === at && k.length > best.length))) { best = k; at = r.index; } }
+      p.push(best ? `${LG_CSV[file][0]}, ${file}, campo ${best}, pag. ${F[best]}` : `${LG_CSV[file][0]}, ${file}, pag. ${LG_CSV[file][1]}`);
+    }
+    if (['codici', 'carg', 'geoit3d'].includes(sec)) { const t = LG_TAB.find(x => x[0].test(m)); if (t) p.push(`${t[1]}, pag. ${t[2]}`); }
+    return p.length ? p.join(' · ') : null;
+  }
+
   function validate(input, D) {
     // input: array di {path, bytes}
     const R = { sections: [], files: {}, surfaces: [], tables: {}, stats: { err: 0, warn: 0, ok: 0 }, fixes: [] };
@@ -134,7 +178,7 @@
     for (const n of REQUIRED.concat(Object.keys(OPTIONAL))) if (byName[n]) txt[n] = decode(byName[n].bytes);
 
     /* 2. codifica */
-    const s2 = sec('codifica', 'Codifica e fine riga', 'File in UTF-8 senza BOM e con terminazioni di riga LF (stile Unix).');
+    const s2 = sec('codifica', 'Codifica e fine riga', 'File in UTF-8 con terminazioni di riga LF (stile Unix).');
     for (const n of REQUIRED.filter(n => n.endsWith('.csv') && txt[n])) {
       const t = txt[n], crlf = /\r\n/.test(t.text); let ok = true;
       if (!t.utf8) { ok = false; add(s2, 'err', n, 'Non è UTF-8 (sembra Windows-1252 o Latin-1). Salvalo come "CSV UTF-8".', { fix: { recode: n } }); }
@@ -548,6 +592,9 @@
       }
     }
 
+    // a ogni problema il punto delle linee guida "Struttura della Banca Dati nazionale dei modelli geologici 3D"
+    for (const s of R.sections) for (const i of s.items) if (i.level !== 'ok') { const r = guideRef(s.id, i.file, i.msg); if (r) i.ref = r; }
+
     R.verdict = !REQUIRED.every(r => byName[r]) || R.stats.err ? 'err' : (R.stats.warn ? 'warn' : 'ok');
     R.names = byName;
     return R;
@@ -616,9 +663,11 @@
   function report(R, meta) {
     const L = [], ico = { ok: '✅', warn: '⚠️', err: '❌' };
     L.push('GEO-IT3D MODEL CHECK - VERIFICA DEL PACCHETTO','='.repeat(60), `Pacchetto: ${meta.name}`, `Data: ${meta.date}`, `Esito: ${R.verdict === 'ok' ? 'PRONTO' : R.verdict === 'warn' ? 'PRONTO CON AVVISI' : 'DA CORREGGERE'}`, `Errori: ${R.stats.err}   Avvisi: ${R.stats.warn}   Verifiche superate: ${R.stats.ok}`, '');
-    for (const s of R.sections) { L.push('-'.repeat(60), s.title.toUpperCase(), '-'.repeat(60)); for (const i of s.items) L.push(`${ico[i.level]} ${i.file ? i.file + ': ' : ''}${i.msg}${i.extra ? ' [verifica aggiuntiva]' : ''}${i.block ? ' [blocca il caricamento in Geo-IT3D]' : ''}`); L.push(''); }
+    for (const s of R.sections) { L.push('-'.repeat(60), s.title.toUpperCase(), '-'.repeat(60)); for (const i of s.items) L.push(`${ico[i.level]} ${i.file ? i.file + ': ' : ''}${i.msg}${i.extra ? ' [verifica aggiuntiva]' : ''}${i.block ? ' [blocca il caricamento in Geo-IT3D]' : ''}${i.ref ? `\n     Linee guida: ${i.ref}` : ''}`); L.push(''); }
     L.push('Le voci [verifica aggiuntiva] sono controlli che il validatore ufficiale check-GeoIT3D-model non fa: non cambiano l\'esito,',
-      'ma segnalano problemi (colori, caricamento in Geo-IT3D) che altrimenti emergerebbero solo dopo la consegna.');
+      'ma segnalano problemi (colori, caricamento in Geo-IT3D) che altrimenti emergerebbero solo dopo la consegna.', '',
+      'I riferimenti "Linee guida" rimandano a: Petricca P., D\'Ambrogi C., Congi M.P., Linee guida. Struttura della Banca Dati',
+      'nazionale dei modelli geologici 3D, ISPRA. https://doi.org/10.15161/oar.it/vyn6s-4ra91');
     return L.join('\n');
   }
 

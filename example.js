@@ -10,6 +10,25 @@
       for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i + 1, b = a + 1, c = a + nx, d = c + 1; s += `TRGL ${a} ${b} ${c}\nTRGL ${b} ${d} ${c}\n`; }
       return s + 'END\n';
     };
+    // volume chiuso fra due superfici: tetto, letto e pareti laterali (le pareti hanno vertici propri, così gli spigoli restano netti)
+    const vol = (name, top, bot, opt) => {
+      const o = opt || {}, nx = o.nx || N, ny = o.ny || N, M = nx * ny, P = [];
+      for (const f of [top, bot]) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) P.push(f(i / (nx - 1), j / (ny - 1)));
+      const T = [];
+      for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i + 1, b = a + 1, c = a + nx, d = c + 1; T.push([a, b, c], [b, d, c], [M + a, M + c, M + b], [M + b, M + c, M + d]); }
+      const ring = [];
+      for (let i = 0; i < nx; i++) ring.push(i); for (let j = 1; j < ny; j++) ring.push(j * nx + nx - 1);
+      for (let i = nx - 2; i >= 0; i--) ring.push((ny - 1) * nx + i); for (let j = ny - 2; j > 0; j--) ring.push(j * nx);
+      ring.push(ring[0]);
+      for (let k = 0; k < ring.length - 1; k++) {
+        const n0 = P.length + 1; P.push(P[ring[k]], P[ring[k + 1]], P[M + ring[k]], P[M + ring[k + 1]]);
+        T.push([n0, n0 + 2, n0 + 1], [n0 + 1, n0 + 2, n0 + 3]);
+      }
+      let s = `GOCAD TSurf 1\nHEADER {\nname:${name}\n*visible:true\n*solid*color:${o.color || '0.8 0.6 0.3 1'}\n}\nGOCAD_ORIGINAL_COORDINATE_SYSTEM\nNAME Default\nAXIS_NAME "X" "Y" "Z"\nAXIS_UNIT "m" "m" "m"\nZPOSITIVE Elevation\nEND_ORIGINAL_COORDINATE_SYSTEM\nTFACE\n`;
+      P.forEach((p, k) => { s += `VRTX ${k + 1} ${p[0].toFixed(2)} ${p[1].toFixed(2)} ${p[2].toFixed(2)}\n`; });
+      T.forEach(t => { s += `TRGL ${t[0]} ${t[1]} ${t[2]}\n`; });
+      return s + 'END\n';
+    };
     const xy = (u, v) => [X0 + u * W, Y0 + v * W];
     const topo = (u, v) => 320 + 140 * Math.sin(u * 3.1) * Math.cos(v * 2.2) + 60 * v;
     const fx = u => 0.55 + 0.05 * u; // traccia della faglia
@@ -19,7 +38,9 @@
     const h2 = (u, v) => [...xy(u, v), -420 - 140 * u + 50 * v + throwAt(u, v)];
     const horizons = surf('SRF_0001_001', h1) + surf('SRF_0001_002', h2, { color: '0.5 0.4 0.7 1' });
     const faults = surf('FLT_0001_001', (u, v) => { const z = 450 - u * 1400; const x = X0 + W * fx(v) + (450 - z) * 0.35; return [x, Y0 + v * W, z]; }, { nx: 12, ny: 21, color: '1 0 0 1' });
-    const units = surf('UNT_0001_001', h1, { color: '0.9 0.8 0.3 1' }) + surf('UNT_0001_002', h2, { color: '0.6 0.5 0.3 1' }) + surf('UNT_0001_003', (u, v) => [...xy(u, v), -900 - 100 * u], { nx: 6, ny: 6, color: '0.5 0.5 0.5 1' });
+    // unità: volumi chiusi fra DEM e SRF_0001_001, fra SRF_0001_001 e SRF_0001_002, e sotto (UNT_0001_003 manca apposta dal CSV)
+    const h3 = (u, v) => [...xy(u, v), -900 - 100 * u];
+    const units = vol('UNT_0001_001', (u, v) => [...xy(u, v), topo(u, v)], h1, { color: '0.9 0.8 0.3 1' }) + vol('UNT_0001_002', h1, h2, { color: '0.6 0.5 0.3 1' }) + vol('UNT_0001_003', h2, h3, { color: '0.5 0.5 0.5 1' });
     const crlf = s => s.replace(/\n/g, '\r\n');
     const files = {
       'dem.ts': dem, 'horizons.ts': horizons, 'faults.ts': faults, 'units.ts': units,

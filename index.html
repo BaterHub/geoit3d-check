@@ -177,6 +177,8 @@ section.band{padding:clamp(28px,4vw,52px) 0}
 .seg button{font:600 14px "Titillium Web",system-ui,sans-serif;min-height:40px;padding:0 14px;border:0;background:var(--bg);color:var(--mute);cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--accent-soft);color:var(--ink)}
 .items .tag.blk{border-color:var(--warn);color:var(--warn)}
+.items .lgref{display:block;margin-top:4px;font-size:12.5px;color:var(--mute)}
+.items .lgref a{font-weight:600}
 .items li.ref{background:var(--panel);margin:0 -16px;padding:8px 16px;border-top:0}
 .items li.ref div{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;font-size:13.5px}
 .items li.ref .ex{display:inline-flex;gap:6px;align-items:baseline}
@@ -338,6 +340,9 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
 .plan li small{color:var(--mute)}
 .plan .btn{width:100%;justify-content:flex-start}
 .plan .lnk{margin:0;padding:0}
+.drop .drop-alt{display:block;max-width:440px;color:var(--mute);font-size:13.5px;line-height:1.5}
+.drop .drop-alt .lnk,.demo-note .lnk{margin:0;padding:0;font-size:inherit}
+.demo-note .lnk{align-self:center}
 .plan details summary{cursor:pointer;font-size:14px;color:var(--accent-ink)}
 .actions .more{display:flex;flex-wrap:wrap;gap:8px}
 .actions .more .btn{width:auto;flex:1 1 140px}
@@ -392,10 +397,10 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
       </svg>
       <div><b>Trascina qui la cartella o lo ZIP del modello</b><small>dem.ts, faults.ts, horizons.ts, units.ts, i 6 CSV e descriptor.json</small></div>
       <div class="row">
-        <label class="btn main" for="inZip">Scegli ZIP o file</label>
-        <label class="btn" for="inDir">Scegli una cartella</label>
+        <label class="btn main" for="inZip">Carica il modello</label>
         <button class="btn" type="button" id="demo" hidden>Prova con un esempio</button>
       </div>
+      <small class="drop-alt">Lo ZIP o i singoli file. Se il modello è in una cartella, trascinala qui oppure <label class="lnk" for="inDir">scegli la cartella</label>.</small>
       <div class="ask" id="askDemo">
         <p><b>Vuoi vedere prima un esempio?</b> Verifichiamo un modello di test con alcuni errori voluti: vedi come funzionano verifica, correzioni e anteprima 3D, senza caricare nulla.</p>
         <div class="row"><button class="btn" type="button" id="askYes">Sì, mostrami l'esempio</button><button class="btn" type="button" id="askNo">No, carico il mio modello</button></div>
@@ -411,7 +416,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
   <div class="wrap">
     <div class="demo-note" id="demoNote" hidden>
       <div><b>Stai guardando un esempio.</b> È un pacchetto con errori voluti, per vedere come funziona la verifica: cosa si corregge da solo, cosa va corretto a mano, come appare nel 3D. <b>Ora carica il tuo modello.</b></div>
-      <div class="row"><label class="btn main" for="inZip">Carica il tuo modello (ZIP o file)</label><label class="btn" for="inDir">Scegli una cartella</label></div>
+      <div class="row"><label class="btn main" for="inZip">Carica il tuo modello</label><label class="lnk" for="inDir">oppure scegli una cartella</label></div>
     </div>
     <ol class="stepper" id="stepper" aria-label="Passi"></ol>
     <div class="verdict">
@@ -492,10 +497,9 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
         <ul class="chk">
           <li>Usa un software di modellazione: per esempio <a href="https://github.com/gecos-lab/PZero">PZero</a> (open source), GOCAD, Leapfrog, Move.</li>
           <li>Se usi linee sismiche in tempi (TWT), costruisci un modello di velocità per la conversione in profondità: va descritto nelle note illustrative e consegnato con il modello.</li>
-          <li>Tieni da parte alcuni dati di controllo, non usati come input, per verificare l'accuratezza del modello.</li>
           <li>Controlla la coerenza geometrica: superfici delle unità chiuse, topologia corretta, nessuna intersezione anomala.</li>
         </ul>
-        <p class="pref">Quaderno 15, §9.5 · Linee guida Banca Dati 3D, §4.4 e §5</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
+        <p class="pref">Quaderno 15, §9.5 · Linee guida Banca Dati 3D, §5</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
       <li data-k="geometrie"><details><summary><span class="pn"></span><span class="pt"><b>Esporta le geometrie</b><small>GOCAD TSurf, EPSG 6708</small></span></summary><div class="pc">
         <ul class="chk">
           <li>Sistema di riferimento sempre <b>EPSG 6708</b> (RDN2008 / UTM zone 33N), anche se il foglio è in EPSG 6707. Quote in metri s.l.m.</li>
@@ -506,7 +510,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
         <p class="pref">Linee guida Banca Dati 3D, §3.1 e §3.4</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
       <li data-k="attributi"><details><summary><span class="pn"></span><span class="pt"><b>Compila gli attributi</b><small>i 6 CSV del template</small></span></summary><div class="pc">
         <ul class="chk">
-          <li>Parti dal <a href="#modelli">template</a>: separatore virgola, UTF-8 senza BOM, fine riga LF, <code>id</code> come prima colonna, nessuna virgoletta.</li>
+          <li>Parti dal <a href="#modelli">template</a>: separatore virgola, UTF-8, fine riga LF, <code>id</code> come prima colonna, nessuna virgoletta.</li>
           <li>Gli <code>id</code> dei CSV devono essere uguali ai <code>name</code> dei file .ts.</li>
           <li>Codici solo dalle codelist: età e litologie sono quelle della Banca Dati CARG e del glossario. Cerca in <a href="#codici">Cerca un codice</a>.</li>
           <li>Colori: per età (Tabella 2 delle linee guida) o per tipo di roccia (<a data-gl="Rocce plutoniche">plutoniche</a>, <a data-gl="Rocce vulcaniche">vulcaniche</a>, <a data-gl="Rocce metamorfiche">metamorfiche</a>); faglie per tipo: rosso le <a data-gl="Faglia diretta">dirette</a>, blu le <a data-gl="Faglia inversa">inverse</a>, verde le <a data-gl="Faglia trascorrente">trascorrenti</a> (Tabella 5).</li>
@@ -532,7 +536,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
           <li>Un unico ZIP con gli 11 file nella radice, non dentro una cartella: Geo-IT3D li cerca solo lì. Nome consigliato: <code>Fnnn_model_v1.zip</code>.</li>
           <li>Con il modello consegna anche l'ubicazione dei dati di input (sondaggi, sismica) in shapefile e l'eventuale modello di velocità.</li>
           <li>Nelle note illustrative descrivi il flusso di lavoro, i dati usati, gli usi possibili e i limiti del modello.</li>
-          <li>Il caricamento in <a href="https://geo-it3d.isprambiente.it/map">Geo-IT3D</a> è a cura di ISPRA. Per usare il modello fuori dal visualizzatore c'è <a href="https://github.com/BaterHub/GeoIT3D_to_glTF">GeoIT3D_to_glTF</a>.</li>
+          <li>Il caricamento in <a href="https://geo-it3d.isprambiente.it/map">Geo-IT3D</a> è a cura di ISPRA.</li>
         </ul>
         <p class="pref">Linee guida Banca Dati 3D, §4.1 e §4.3</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
     </ol>
@@ -576,7 +580,6 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
       <div><h3>Software</h3><ul>
         <li><a href="https://github.com/gecos-lab/PZero">PZero</a><small>modellazione geologica 3D, open source</small></li>
         <li><a href="https://github.com/BaterHub/GeoSurface_Accuracy">GeoSurface_Accuracy</a><small>valutazione dell'accuratezza delle superfici</small></li>
-        <li><a href="https://github.com/BaterHub/GeoIT3D_to_glTF">GeoIT3D_to_glTF</a><small>il modello fuori dal visualizzatore, in glTF</small></li>
       </ul></div>
       <div><h3>Portali</h3><ul>
         <li><a href="https://geo-it3d.isprambiente.it/map">Geo-IT3D</a><small>il visualizzatore dei modelli 3D</small></li>

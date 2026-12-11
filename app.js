@@ -154,7 +154,7 @@ async function dropped(dt) {
     if (d.classList.contains('loading')) { toast('Attendi la fine del caricamento in corso.'); return; }
     let files;
     try { files = await dropped(e.dataTransfer); } catch (err) { console.error(err); files = []; }
-    if (!files.length) { toast('Non riesco a leggere i file trascinati: usa «Scegli ZIP o file» o «Scegli una cartella».'); return; }
+    if (!files.length) { toast('Non riesco a leggere i file trascinati: usa «Carica il modello» o «scegli la cartella».'); return; }
     pick(files);
   });
 }
@@ -165,7 +165,7 @@ const ICON = { ok: '✓', warn: '!', err: '✕' };
 // riferimenti alle linee guida ISPRA ed esempi giusto/sbagliato, mostrati in testa a ogni gruppo di controlli
 const REF = {
   file: ['§4.1 e §4.3', 'faults.ts, main_fault_attributes.csv', 'Faults.TS, faglie.ts, main_fault_attributes (1).csv'],
-  codifica: ['§3.2', 'CSV UTF-8 senza BOM, fine riga LF', 'CSV salvato da Excel per Windows (BOM, CRLF)'],
+  codifica: ['§3.2', 'CSV UTF-8, fine riga LF', 'CSV salvato da Excel per Windows (BOM, CRLF)'],
   struttura: ['§3.2, Tabella 12', 'id,code_model,name_fault,…', 'id;code_model;name_fault;… (punto e virgola)'],
   numeri: ['§3.2', 'mean_dip 45 deg · net_slip 120.0 mm', 'mean_dip 45.5 · net_slip_uom millimetri'],
   booleani: ['§3.2', 'TRUE, FALSE, ND', 'sì, 1, vero'],
@@ -176,7 +176,8 @@ const REF = {
   carg: ['§3.2, Tabelle 2 e 5', 'FAULT_N → 100 (rosso) · PLI1 → 18 con color_tone 100', 'FAULT_N → 800 (blu) · color_tone 1'],
   geoit3d: ['§4.1', 'ZIP con gli 11 file nella radice', 'ZIP con dentro una cartella']
 };
-const OBJ_RE = /\b(?:FLT|SRF|UNT)_\d{4}_\d{3}\b/g;
+const LG_URL = 'https://doi.org/10.15161/oar.it/vyn6s-4ra91';
+const OBJ_RE =/\b(?:FLT|SRF|UNT)_\d{4}_\d{3}\b/g;
 let view = 'sec';
 function render() {
   const { R, F, name } = state, st = R.stats, all = R.sections.flatMap(s => s.items);
@@ -283,7 +284,7 @@ $('#inAdd').addEventListener('change', e => { pick([...e.target.files], { add: t
 // una voce dell'elenco: messaggio, etichette e, per i codici non validi, un campo con ricerca per scegliere quello giusto
 function itemHTML(i, showFile = true) {
   const pickers = i.codes && i.bad && D.domains[i.codes] ? `<div class="cpick">${i.bad.slice(0, 6).map(v => `<label><code>${esc(v)}</code> →<input list="dl-${esc(i.codes)}" data-cfile="${esc(i.file)}" data-ccol="${esc(i.codes)}" data-cfrom="${esc(v)}" placeholder="cerca codice o parola" autocomplete="off"></label><button class="btn sm" type="button" data-capply>Applica</button>`).join('')}</div>` : '';
-  return `<li><span class="dot ${i.level}">${ICON[i.level]}</span><div>${showFile && i.file ? `<span class="f">${esc(i.file)}</span><br>` : ''}${esc(i.msg)}${i.block && i.level !== 'ok' ? '<span class="tag blk">blocca Geo-IT3D</span>' : ''}${i.extra ? '<span class="tag">verifica aggiuntiva</span>' : ''}${i.fix ? `<span class="fx">${i.fix.guess ? 'correzione proposta' : 'si corregge in automatico'}</span>` : ''}${pickers}</div></li>`;
+  return `<li><span class="dot ${i.level}">${ICON[i.level]}</span><div>${showFile && i.file ? `<span class="f">${esc(i.file)}</span><br>` : ''}${esc(i.msg)}${i.block && i.level !== 'ok' ? '<span class="tag blk">blocca Geo-IT3D</span>' : ''}${i.extra ? '<span class="tag">verifica aggiuntiva</span>' : ''}${i.fix ? `<span class="fx">${i.fix.guess ? 'correzione proposta' : 'si corregge in automatico'}</span>` : ''}${i.ref ? `<span class="lgref"><a href="${LG_URL}" target="_blank" rel="noopener">Linee guida</a> ${esc(i.ref)}</span>` : ''}${pickers}</div></li>`;
 }
 // elenchi per la ricerca nei campi codice (datalist): codice + significato
 function codeLists() {
@@ -301,7 +302,7 @@ function renderSecs() {
   $('#secs').innerHTML = R.sections.filter(s => filter === 'all' || s.items.some(i => i.level === filter)).map(s => {
     const n = { err: 0, warn: 0, ok: 0 }; s.items.forEach(i => n[i.level]++);
     const items = s.items.filter(i => filter === 'all' || i.level === filter), ref = REF[s.id];
-    const refHTML = ref ? `<li class="ref"><span></span><div><span class="mute">Linee guida ${esc(ref[0])}</span><span class="ex"><span class="ok">giusto</span> <code>${esc(ref[1])}</code></span><span class="ex"><span class="ko">sbagliato</span> <code>${esc(ref[2])}</code></span></div></li>` : '';
+    const refHTML = ref ? `<li class="ref"><span></span><div><span class="mute"><a href="${LG_URL}" target="_blank" rel="noopener">Linee guida</a> ${esc(ref[0])}</span><span class="ex"><span class="ok">giusto</span> <code>${esc(ref[1])}</code></span><span class="ex"><span class="ko">sbagliato</span> <code>${esc(ref[2])}</code></span></div></li>` : '';
     return `<details class="sec" id="s-${s.id}" ${(n.err || s.items.some(i => i.block && i.level !== 'ok')) && filter !== 'ok' ? 'open' : ''}><summary><span class="dot ${n.err ? 'err' : n.warn ? 'warn' : s.items.length ? 'ok' : 'na'}">${n.err ? ICON.err : n.warn ? ICON.warn : s.items.length ? ICON.ok : '·'}</span><div><h3>${esc(s.title)}</h3><span class="mute">${esc(s.desc)}</span></div><span class="tally">${n.err ? `<i class="e">${n.err}</i>` : ''}${n.warn ? `<i class="w">${n.warn}</i>` : ''}${n.ok ? `<i class="o">${n.ok}</i>` : ''}</span></summary><ul class="items">${refHTML}${items.length ? items.map(i => itemHTML(i)).join('') : '<li><span></span><span class="mute">Niente da mostrare con questo filtro.</span></li>'}</ul></details>`;
   }).join('');
 }
@@ -460,7 +461,7 @@ function build3d() {
     // polygonOffset tiene la superficie un filo dietro al reticolo dei triangoli
     const m = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: col, specular: 0x181818, shininess: 16, side: THREE.DoubleSide, transparent: dem, opacity: dem ? 0.55 : 1, depthWrite: !dem, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
     m.userData = { s, col, exp: cs.exp, bad: cs.bad, tone: cs.tone, dem, label: label(s), k: meshes.length };
-    m.visible = s.file !== 'units.ts'; // le unità coprono le superfici: partono spente
+    m.visible = true; // all'apertura tutto acceso: DEM, faglie, superfici e unità
     meshes.push(m); (groups[s.file] || (groups[s.file] = new THREE.Group())).add(m);
   }
   Object.values(groups).forEach(g => root.add(g)); V3.scene.add(root); V3.root = root; V3.groups = groups; V3.meshes = meshes; V3.sel = V3.hov = null; if ($('#wire').checked) wires(true);
@@ -599,7 +600,7 @@ $('#wire').addEventListener('change', e => wires(e.target.checked));
     } catch (err) { console.warn(err); toast('Download non riuscito: riprova.'); }
     b.disabled = false;
   });
-  $('#dlTpl').addEventListener('click', async () => { if (!window.JSZip) return; const z = new JSZip(); for (const [n, t] of Object.entries(T)) z.file(n, t); z.file('LEGGIMI.txt', 'Template vuoto di un modello per Geo-IT3D (Geo-IT3D Model Check).\nCompila i 6 CSV e descriptor.json e aggiungi dem.ts, faults.ts, horizons.ts e units.ts esportati in GOCAD TSurf, in EPSG 6708.\nCodifica UTF-8 senza BOM, fine riga LF, separatore virgola.\nPrima della consegna togli questo file: lo ZIP deve contenere solo gli 11 file del pacchetto, nella radice.\n'); save('template_modello_geoit3d.zip', await z.generateAsync({ type: 'blob' })); });
+  $('#dlTpl').addEventListener('click', async () => { if (!window.JSZip) return; const z = new JSZip(); for (const [n, t] of Object.entries(T)) z.file(n, t); z.file('LEGGIMI.txt', 'Template vuoto di un modello per Geo-IT3D (Geo-IT3D Model Check).\nCompila i 6 CSV e descriptor.json e aggiungi dem.ts, faults.ts, horizons.ts e units.ts esportati in GOCAD TSurf, in EPSG 6708.\nCodifica UTF-8, fine riga LF, separatore virgola.\nPrima della consegna togli questo file: lo ZIP deve contenere solo gli 11 file del pacchetto, nella radice.\n'); save('template_modello_geoit3d.zip', await z.generateAsync({ type: 'blob' })); });
 }
 
 /* ---------- ricerca codici ---------- */
@@ -615,7 +616,8 @@ function initCodes() {
       const sw = n => n && D.colors[n] ? ` · colore <span class="sw" style="background:${esc(D.colors[n])};vertical-align:-2px"></span> ${n}` : '';
       const a = C && f === 'age_up' && C.ages[c], fc = C && f === 'type_fault' && C.fault[c];
       const inh = a && !a.c ? Object.entries(C.ages).filter(([, x]) => x.c && x.b >= a.b && x.t <= a.t).sort((p, q) => (p[1].b - p[1].t) - (q[1].b - q[1].t))[0] : null;
-      const nocol = a && !a.c ? (inh ? `<br><small class="mute">nessun colore proprio nella Tabella 2: si usa quello di ${esc(inh[0])} ${esc((D.labels[inh[0]] || [''])[0])}${sw(inh[1].c)}</small>` : '<br><small class="mute">la Tabella 2 non prevede un colore per questa età</small>') : '';
+      // le età senza colore restano valide nei campi delle età (age_up, age_low, age_min/max_surface): il colore è un campo a parte
+      const nocol = a && !a.c ? (inh ? `<br><small class="mute">valida nei campi delle età; la Tabella 2 non le dà un colore proprio: in color_unit e color_surface usa quello di ${esc(inh[0])} ${esc((D.labels[inh[0]] || [''])[0])}${sw(inh[1].c)}</small>` : '<br><small class="mute">valida nei campi delle età; la Tabella 2 non ha un colore per questa età, che comprende più periodi o appartiene al Precambriano: in color_unit e color_surface usa il colore dell\'età più precisa che conosci o quello del tipo di roccia</small>') : '';
       const more = a ? `<br><small class="mute">${esc(C.rankName[a.r[0]] || '')}${a.r === 'OA' ? ' ed età-piano' : ''}${sw(a.c)}</small>` + nocol : fc ? `<br><small class="mute">${esc(C.kinematics[fc])}${sw(fc)}</small>` : '';
       const it = glossTerm(c); rows.push([c, (it ? `<b>${esc(it)}</b> · ` : '') + (col ? `<span class="sw" style="background:${esc(D.colors[c] || '#fff')};margin-right:8px;vertical-align:-2px"></span>${esc(D.colors[c] || '')}` : esc(L[0])) + more, L[1], (c + ' ' + (col ? D.colors[c] : L[0]) + ' ' + (it || '')).toLowerCase(), F[f], it]);
     }

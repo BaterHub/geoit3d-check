@@ -1,4 +1,4 @@
-# Genera data/glossario.js (window.GEO_GLOSS) dal Glossario 3.0 CARG.
+﻿# Genera data/glossario.js (window.GEO_GLOSS) dal Glossario 3.0 CARG.
 # Uso: powershell -File tools/build_glossario.ps1 <02_dati.sql di carg-gate>
 #   il file sta in carg-gate: carg/sql/glossario/02_dati.sql
 # Tiene solo le voci utili allo strumento: quelle collegate ai codici delle

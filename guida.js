@@ -79,7 +79,7 @@
         ['#filt', 'I problemi, uno per uno', 'Filtra per gravità e scegli se vederli per sezione o per oggetto. Ogni sezione rimanda al paragrafo delle linee guida.'],
         ['#stage', 'L\'anteprima 3D', 'Clic sinistro: informazioni e problemi della geometria. Sinistro tenuto premuto: sposti il modello. Destro tenuto premuto: lo ruoti. Rotella: zoom.'],
         ['#guida', 'Come si costruisce un modello', 'Se è il tuo primo modello, parti da qui: otto passi, dal modello concettuale alla consegna, con i rimandi al Quaderno 15, alle linee guida e al Glossario CARG.'],
-        ['#drop', 'Ora carica il tuo modello', 'Trascina qui la cartella o lo ZIP del tuo modello, oppure sceglilo con i pulsanti: in pochi secondi vedi cosa manca, cosa è sbagliato e come correggerlo.'],
+        ['#drop', 'Ora carica il tuo modello', 'Trascina qui la cartella o lo ZIP del tuo modello, oppure usa «Carica il modello»: in pochi secondi vedi cosa manca, cosa è sbagliato e come correggerlo.'],
         ['#helpBtn', 'Riapri la guida', 'La guida si riapre in qualsiasi momento con questo pulsante.']
       ]
     },
