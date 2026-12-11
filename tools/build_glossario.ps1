@@ -3,8 +3,11 @@
 #   il file sta in carg-gate: carg/sql/glossario/02_dati.sql
 # Tiene solo le voci utili allo strumento: quelle collegate ai codici delle
 # codelist (litologie per codice Banca Dati, ambienti e processi per URI
-# INSPIRE, contatti e faglie con la tabella MANO qui sotto) e i concetti
-# usati nella guida (CONCETTI).
+# INSPIRE, contatti, faglie, tipi di unità e alcuni ambienti e processi con la
+# tabella MANO qui sotto) e i concetti usati nella guida (CONCETTI).
+# Età e metodi di valutazione e osservazione non hanno voci nel glossario.
+# Il file va salvato in UTF-8 con BOM: senza, Windows PowerShell 5.1 legge male
+# le lettere accentate e scarta le voci che le contengono.
 param([Parameter(Mandatory = $true)][string]$Sql)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -14,11 +17,24 @@ $dom = $dom.Substring($dom.IndexOf('{')).TrimEnd().TrimEnd(';')
 $D = $dom | ConvertFrom-Json
 
 # codice della codelist -> termine del glossario, dove il legame non è automatico
+# (etichette della Tabella 5 e delle codelist confrontate con le voci del glossario; FAULT_LT è "thrust fault")
 $MANO = [ordered]@{
-  CT_TECT = 'Contatto tettonico'; FAULT = 'Faglia'; FAULT_N = 'Faglia diretta'; FAULT_T = 'Faglia inversa'
-  FAULT_SS = 'Faglia trascorrente'; FAULT_LT = 'Faglia listrica'; FAULT_GR = 'Faglia di crescita'
-  UN_ANG = 'Discordanza angolare'; UN_PARA = 'Paraconformità'; UN_DISC = 'Disconformità'
-  CT_FACIES = 'Facies'
+  CT_TECT = 'Contatto tettonico'; CT_SMETA = 'Contatto tettonico sinmetamorfico'
+  FAULT = 'Faglia'; FAULT_N = 'Faglia diretta'; FAULT_T = 'Faglia inversa'; FAULT_SS = 'Faglia trascorrente'
+  FAULT_DX = 'Faglia trascorrente destra'; FAULT_SX = 'Faglia trascorrente sinistra'
+  FAULT_ND = 'Faglia transtensiva (diretta trascorrente) destra'; FAULT_NS = 'Faglia transtensiva (diretta trascorrente) sinistra'
+  FAULT_TD = 'Faglia transpressiva (inversa trascorrente) destra'; FAULT_TS = 'Faglia transpressiva (inversa trascorrente) sinistra'
+  FAULT_GR = 'Faglia di crescita e rotazionale'; FAULT_SD = 'Faglia sinsedimentaria'; FAULT_AN = 'Faglia antitetica'
+  FAULT_SC = 'Faglia a forbice'; FAULT_DC = 'Faglia di scollamento'
+  FAULT_LT = 'Sovrascorrimento (thrust)'; FAULT_RG = 'Sovrascorrimento principale'; FAULT_LC = 'Sovrascorrimento di importanza minore'
+  UN_ST = 'Contatto stratigrafico inconforme'; UN_ANG = 'Discordanza angolare'; UN_PARA = 'Paraconformità'
+  UN_DISC = 'Disconformità'; UN_NONC = 'Nonconformità'; UN_BUTT = 'Buttress unconformity'; CT_FACIES = 'Facies'
+  UNT_UBSU = 'Unità a limiti inconformi (unconformity bounded stratigraphic units, UBSU)'; UNT_STR = 'Unità stratigrafica'
+  UNT_LSTR = 'Unità litostratigrafica'; UNT_TETT = 'Unità tettonica'; UNT_META = 'Unità tettono-metamorfica'
+  UNT_TSTR = 'Unità tettono-stratigrafica'
+  E075 = 'Graben'; E077 = 'Half-graben'; E093 = 'Ambiente lacustre'; E048 = 'Ambiente deltizio'
+  P017 = 'Deformazione'; P026 = 'Diagenesi'; P039 = 'Fagliazione'; P040 = 'Piegamento'; P062 = 'Metamorfismo'
+  P010 = 'Metamorfismo di contatto'
 }
 $CONCETTI = @('Faglia', 'Orizzonte', 'Unità stratigrafica', 'Superficie di discontinuità', 'Facies',
   'Rocce ignee', 'Rocce plutoniche', 'Rocce vulcaniche', 'Rocce metamorfiche', 'Rocce sedimentarie')
@@ -47,7 +63,7 @@ foreach ($m in $re.Matches($txt.Substring($i0, $i1 - $i0))) {
 }
 
 $codes = [ordered]@{}
-$campi = 'type_lithology_main', 'type_contact', 'type_fault', 'type_event_environment', 'type_event_process'
+$campi = 'type_lithology_main', 'type_contact', 'type_fault', 'type_unit', 'type_event_environment', 'type_event_process'
 foreach ($f in $campi) {
   foreach ($c in $D.domains.$f) {
     if ($codes.Contains($c)) { continue }
