@@ -78,11 +78,11 @@ window.GEO_CARG = (function () {
     igneous: [79, 80, 81, 82], metamorphic: [84, 86, 87, 90],
     // prefissi dei codici di litologia corrispondenti
     igneousLith: /^(RI|RV)-/, metamorphicLith: /^RM-/,
-    // Tabella 5: colore per tipo di faglia
+    // Tabella 5: colore per tipo di faglia. FAULT_AN: 111 per indicazione ISPRA (14/12/2026), il PDF riporta ancora 100
     fault: {
       CT_TECT: 111, CT_SMETA: 111, FAULT: 111, FAULT_N: 100, FAULT_T: 800, FAULT_GR: 100, FAULT_DX: 130, FAULT_SX: 130,
       FAULT_SS: 130, FAULT_SD: 111, FAULT_ND: 130, FAULT_NS: 130, FAULT_TD: 130, FAULT_TS: 130, FAULT_LT: 800,
-      FAULT_RG: 800, FAULT_LC: 800, FAULT_AN: 100, FAULT_EX: 111, FAULT_OB: 130, FAULT_SC: 111, FAULT_DC: 100, FAULT_WR: 130
+      FAULT_RG: 800, FAULT_LC: 800, FAULT_AN: 111, FAULT_EX: 111, FAULT_OB: 130, FAULT_SC: 111, FAULT_DC: 100, FAULT_WR: 130
     },
     kinematics: { 100: 'cinematica diretta (rosso)', 800: 'cinematica inversa (blu)', 130: 'cinematica trascorrente (verde)', 111: 'cinematica indefinita (grigio)' }
   };
