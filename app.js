@@ -88,7 +88,7 @@ const busy = on => { $('#drop').classList.toggle('loading', on); document.queryS
 async function run(input, name, opt = {}) {
   await ready; if (!D) { prog.hide(); return; }
   busy(true);
-  prog.set(Math.max(prog.now, 80), 'Verifica delle regole…'); await frame();
+  prog.set(Math.max(prog.now, 80), input.some(f => f.bytes.length > 3e8) ? 'Verifica delle regole: con un file così grande può volerci qualche decina di secondi…' : 'Verifica delle regole…'); await frame();
   try {
     const R = G.validate(input, D), F = G.fix(input, R);
     state = { input, name, R, F, date: new Date(), demo: !!opt.demo, applied: opt.keep && state ? state.applied : [], touched: !!opt.keep, fixed: !!opt.fixed };
@@ -108,6 +108,8 @@ async function run(input, name, opt = {}) {
 // opt.add: i file si aggiungono al pacchetto già caricato (quelli con lo stesso nome vengono sostituiti); opt.as: nome da dare al file
 async function pick(files, opt = {}) {
   if (!files.length) return;
+  // pochi file sciolti con i nomi del pacchetto, mentre un modello è già caricato: sono versioni corrette, non un pacchetto nuovo
+  if (!opt.add && state && !state.demo && files.length <= 5 && files.every(f => !/[\\/]/.test(f.relPath || f.webkitRelativePath || '') && (G.REQUIRED.includes(f.name) || G.OPTIONAL[f.name]))) opt = { add: true };
   prog.show(opt.add ? $('#pkgProg') : $('#drop')); busy(true);
   let r;
   try { r = await toInput(files); } catch (e) { console.error(e); toast('Errore durante la lettura: ' + e.message); busy(false); prog.hide(); return; }
@@ -173,7 +175,7 @@ const REF = {
   id: ['§3.4, Tabella 12', 'FLT_0001_001, SRF_0002_001, UNT_0003_001', 'FLT_1_1, F0001, srf_0001_001'],
   codici: ['§3.2, Tabelle 1–9', 'FAULT_N, PLI1, M003, SI-CL0100', 'normal fault, Pliocene, m003'],
   gocad: ['§3.1', 'GOCAD TSurf 1\nHEADER {\nname:FLT_0001_001\n}\nTFACE\nVRTX 1 350000.0 4650000.0 -120.5\nVRTX 2 350100.0 4650000.0 -118.0\nVRTX 3 350000.0 4650100.0 -121.3\nTRGL 1 2 3\nEND', 'GOCAD TSurf 1\nHEADER {\nname: FLT_0001_001   ← spazio prima del nome\n}\nTFACE\nVRTX 1 350000,0 4650000,0 -120,5   ← virgola al posto del punto\nATOM 2 1   ← riga ATOM\nTRGL 1 2 9   ← il vertice 9 non esiste\n            ← manca END'],
-  descriptor: ['§4.1.1', '"creation datetime": "2025-06-30T00:00:00", "meta_url": null', '"30/06/2025", "meta_url": ""'],
+  descriptor: ['§4.1.1', '"creation_datetime": "2025-06-30T00:00:00Z", "meta_url": null', '"creation_datetime": "30/06/2025", "meta_url": ""'],
   carg: ['§3.2, Tabelle 2 e 5', 'FAULT_N → 100 (rosso) · PLI1 → 18 con color_tone 100', 'FAULT_N → 800 (blu) · color_tone 1'],
   geoit3d: ['§4.1', 'ZIP con gli 11 file nella radice', 'ZIP con dentro una cartella']
 };
@@ -234,7 +236,7 @@ function planHTML(F, manualItems, warnLeft, nBlock, dl) {
   if (manualItems.length) {
     const picker = manualItems.some(i => i.bad);
     out.push(`<section style="--c:var(--err)"><h4><b>${manualItems.length}</b>Da correggere a mano</h4><p>Richiedono una tua decisione: un codice da scegliere, un oggetto da aggiungere o rinominare, un valore che solo tu conosci.${picker ? ' Per i codici non validi puoi scegliere quello giusto anche qui, nella sezione Codici.' : ''}</p>${list(manualItems.map(i => `<li>${i.file ? `<b>${esc(i.file)}</b>: ` : ''}${esc(short(i.msg))}</li>`), 5)}<button class="lnk" type="button" data-goto="err">Vedi come correggerli, spuntali e prendi note</button>
-      <p style="margin-top:10px">${dl.on ? 'Parti dai file dello ZIP corretto, che contengono già le correzioni automatiche. ' : ''}Quando hai finito aggiungi qui solo i file che hai cambiato: la verifica si ripete da sola.</p><button class="btn" type="button" id="reUp" data-tip="Ripete la verifica con i file che hai corretto a mano. I file singoli sostituiscono quelli con lo stesso nome; uno ZIP sostituisce tutto il pacchetto.">Aggiungi i file modificati a mano</button></section>`);
+      <p style="margin-top:10px">${dl.on ? 'Parti dai file dello ZIP corretto, che contengono già le correzioni automatiche. ' : ''}Quando hai finito ricarica qui solo i file che hai cambiato, anche uno alla volta, oppure trascinali nella pagina: la verifica riparte da sola.</p><button class="btn" type="button" id="reUp" data-tip="Ripete la verifica con i file che hai corretto a mano. I file singoli sostituiscono quelli con lo stesso nome; uno ZIP sostituisce tutto il pacchetto.">Ricarica i file corretti e ricontrolla</button></section>`);
   }
   if (warnLeft && !ready) out.push(`<p class="mute" style="font-size:14px;margin:0">${warnLeft} ${warnLeft === 1 ? 'avviso da leggere: non impedisce' : 'avvisi da leggere: non impediscono'} la consegna. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button></p>`);
   return out.join('');
@@ -340,7 +342,7 @@ $('#secs').addEventListener('change', e => {
   const n = e.target.closest('[data-nk]'); if (!n || e.target.type !== 'checkbox') return;
   const v = voce(n.dataset.nk); v.done = e.target.checked; v.run = LISTA.run; n.querySelector('.li-st').textContent = ''; pulisci(v);
   gemelli(n).forEach(x => { x.querySelector('input').checked = v.done; x.querySelector('.li-st').textContent = ''; });
-  if (v.done && v.man) toast('Segnato. Per verificarlo usa «Aggiungi i file modificati a mano»');
+  if (v.done && v.man) toast('Segnato. Per verificarlo usa «Ricarica i file corretti e ricontrolla»');
 });
 $('#secs').addEventListener('click', e => {
   const b = e.target.closest('[data-nopen]'); if (!b) return;
@@ -392,7 +394,7 @@ function renderPkg() {
     const b = G.base(f.path);
     const st = ignored(f.path) ? ['na', 'ignorato'] : !used.has(f) ? ['warn', 'doppione, non usato'] : G.REQUIRED.includes(b) ? ['ok', 'riconosciuto'] : G.OPTIONAL[b] ? ['ok', 'facoltativo'] : ['warn', 'non previsto'];
     const ren = st[1] === 'non previsto' && missing.length ? `<select data-ren-i="${i}" aria-label="Rinomina ${esc(b)}"><option value="">Rinomina in…</option>${missing.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}</select>` : '';
-    return `<tr><td>${esc(f.path)}</td><td>${size(f.bytes.length)}</td><td><span class="st ${st[0]}">${st[1]}</span></td><td><span class="pk-row">${ren}<button class="btn sm" type="button" data-del="${i}" aria-label="Togli ${esc(f.path)}">Togli</button></span></td></tr>`;
+    return `<tr><td>${esc(f.path)}</td><td>${size(f.bytes.length)}</td><td><span class="st ${st[0]}">${st[1]}</span></td><td><span class="pk-row">${ren}<button class="btn sm" type="button" data-add="${esc(b)}" aria-label="Ricarica ${esc(f.path)}" data-tip="Scegli la versione corretta di questo file: sostituisce quella caricata e la verifica riparte da sola.">Ricarica</button><button class="btn sm" type="button" data-del="${i}" aria-label="Togli ${esc(f.path)}">Togli</button></span></td></tr>`;
   }).join('');
   const n = missing.length;
   $('#pkg').innerHTML = `<details class="sec pk" ${n ? 'open' : ''}><summary><span class="dot ${n ? 'err' : 'ok'}">${n ? ICON.err : ICON.ok}</span><div><h3>File del pacchetto necessari: ${n ? `${n === 1 ? 'ne manca 1' : `ne mancano ${n}`} su ${G.REQUIRED.length}` : `tutti gli ${G.REQUIRED.length} presenti`}</h3><span class="mute">${input.length} file caricati${others.length ? `, ${others.length} ${others.length === 1 ? 'non previsto' : 'non previsti'}` : ''}. Puoi aggiungere, rinominare o togliere file: la verifica riparte da sola.</span></div><span class="pk-open">${n ? '' : 'Rivedi'}</span></summary>
@@ -500,12 +502,42 @@ $('#plan').addEventListener('click', e => {
 $('#stepper').addEventListener('click', e => { if (e.target.closest('[data-dlfix]')) dlFix(); });
 $('#dlRep').addEventListener('click', () => state && save(`log_${slug(state.name)}.txt`, G.report(state.R, meta()) + listaTesto()));
 $('#cpRep').addEventListener('click', () => state && copy(G.report(state.R, meta()) + listaTesto()));
+// ZIP con la compressione del browser: con un DEM di centinaia di MB è molto più veloce di JSZip
+const CRC = new Uint32Array(256).map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n; });
+async function zipBig(files, on) {
+  const parts = [], dir = [], d = new Date(), dt = [(d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()];
+  const tot = files.reduce((s, f) => s + f[1].length, 0) || 1, STEP = 1 << 24; let off = 0, done = 0;
+  const rec = (sig, f, central) => {
+    const h = new DataView(new ArrayBuffer(central ? 46 : 30)); let p = 0; const w2 = v => { h.setUint16(p, v, true); p += 2; }, w4 = v => { h.setUint32(p, v, true); p += 4; };
+    w4(sig); if (central) w2(20); w2(20); w2(0x0800); w2(8); w2(dt[0]); w2(dt[1]); w4(f.crc); w4(f.csize); w4(f.size); w2(f.name.length); w2(0);
+    if (central) { w2(0); w2(0); w2(0); w4(0); w4(f.off); }
+    return h.buffer;
+  };
+  for (const [n, b] of files) {
+    const cs = new CompressionStream('deflate-raw'), w = cs.writable.getWriter(), out = new Response(cs.readable).blob(); let c = 0xFFFFFFFF;
+    for (let i = 0; i < b.length; i += STEP) {
+      const s = b.subarray(i, i + STEP); for (let k = 0; k < s.length; k++) c = CRC[(c ^ s[k]) & 255] ^ (c >>> 8);
+      await w.write(s); done += s.length; on(done / tot * 100, `Preparazione dello ZIP · ${fmtMB(done)} di ${fmtMB(tot)}`);
+    }
+    await w.close(); const body = await out, name = new TextEncoder().encode(n), f = { name, size: b.length, csize: body.size, crc: (c ^ 0xFFFFFFFF) >>> 0, off };
+    parts.push(rec(0x04034b50, f), name, body); off += 30 + name.length + body.size; dir.push(rec(0x02014b50, f, true), name);
+  }
+  const size = dir.reduce((s, x) => s + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...dir, e.buffer], { type: 'application/zip' });
+}
+let zipping = false;
 async function dlFix() {
   // i file vanno nella radice dello ZIP: Geo-IT3D estrae l'archivio e li cerca lì (niente cartelle, niente file in più)
-  if (!state || !window.JSZip) return; const z = new JSZip();
-  for (const [n, b] of Object.entries(state.F.files)) if (G.REQUIRED.includes(n) || G.OPTIONAL[n]) z.file(n, b);
-  const fixed = state.F.log.length;
-  save(slug(state.name) + (fixed || state.applied.length ? '_corretto.zip' : '_geoit3d.zip'), await z.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
+  if (!state || !window.JSZip || zipping) return;
+  const list = Object.entries(state.F.files).filter(([n]) => G.REQUIRED.includes(n) || G.OPTIONAL[n]), fixed = state.F.log.length, name = slug(state.name) + (fixed || state.applied.length ? '_corretto.zip' : '_geoit3d.zip');
+  if (window.CompressionStream && list.reduce((s, [, b]) => s + b.length, 0) > 5e7) {
+    zipping = true; prog.show($('#pkgProg')); $('#pkgProg').scrollIntoView({ block: 'center' });
+    try { const o = await zipBig(list, (p, l) => prog.set(p, l)); prog.hide(); await save(name, o); } catch (e) { console.error(e); prog.hide(); toast('Non riesco a creare lo ZIP: ' + e.message); }
+    zipping = false; return;
+  }
+  const z = new JSZip(); for (const [n, b] of list) z.file(n, b);
+  save(name, await z.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
 }
 const slug = s => String(s).replace(/\s*\(.*\)$/, '').replace(/[^\w.-]+/g, '_').slice(0, 60) || 'pacchetto';
 const meta = () => ({ name: state.name, date: state.date.toLocaleString('it-IT') });
@@ -514,6 +546,29 @@ const meta = () => ({ name: state.name, date: state.date.toLocaleString('it-IT')
 let V3 = null;
 // saldatura dei vertici coincidenti (coordinate già in scala, modello largo 100): se il TS ripete i vertici
 // per ogni triangolo le normali restano per faccia e la superficie sembra sfaccettata. null se non serve.
+// superfici enormi (un DEM a 10 m su un foglio ha oltre 10 milioni di triangoli): per l'anteprima i vertici vicini in pianta
+// si riducono a uno per cella di una griglia, così la vista resta fluida. Le verifiche usano sempre la geometria completa
+const MAXTRI = 1e6, GRID = 500;
+function thin(s) {
+  const p = s.xyz, n = p.length / 3, b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < p.length; i += 3) { if (p[i] < b[0]) b[0] = p[i]; if (p[i] > b[2]) b[2] = p[i]; if (p[i + 1] < b[1]) b[1] = p[i + 1]; if (p[i + 1] > b[3]) b[3] = p[i + 1]; }
+  const st = Math.max(b[2] - b[0], b[3] - b[1], 1e-9) / GRID, nx = Math.floor((b[2] - b[0]) / st) + 1, ny = Math.floor((b[3] - b[1]) / st) + 1;
+  const cell = new Int32Array(nx * ny).fill(-1), rem = new Uint32Array(n), xyz = [], d = [], idx = [], seen = new Set(); let m = 0;
+  for (let i = 0; i < n; i++) {
+    const x = p[3 * i], y = p[3 * i + 1], cx = Math.floor((x - b[0]) / st), cy = Math.floor((y - b[1]) / st), c = cy * nx + cx;
+    // di ogni cella resta il vertice vero più vicino al centro
+    const q = (x - b[0] - (cx + 0.5) * st) ** 2 + (y - b[1] - (cy + 0.5) * st) ** 2; let j = cell[c];
+    if (j < 0) { j = cell[c] = m++; d.push(Infinity); xyz.push(0, 0, 0); }
+    if (q < d[j]) { d[j] = q; xyz[3 * j] = x; xyz[3 * j + 1] = y; xyz[3 * j + 2] = p[3 * i + 2]; }
+    rem[i] = j;
+  }
+  for (let k = 0; k < s.idx.length; k += 3) {
+    const a = rem[s.idx[k]], e = rem[s.idx[k + 1]], f = rem[s.idx[k + 2]]; if (a === e || a === f || e === f) continue;
+    const u = Math.min(a, e, f), w = Math.max(a, e, f), key = (u * m + (a + e + f - u - w)) * m + w; if (seen.has(key)) continue;
+    seen.add(key); idx.push(a, e, f);
+  }
+  return { xyz, idx };
+}
 function weld(pos, idx) {
   const n0 = pos.length / 3, map = new Map(), rem = new Uint32Array(n0), out = new Float32Array(pos.length), q = v => Math.round(v * 1e4);
   let n = 0;
@@ -592,16 +647,16 @@ function build3d() {
   const root = new THREE.Group(), groups = {}, meshes = [];
   for (const s of R.surfaces) {
     if (!s.idx.length) continue;
-    const pos = new Float32Array(s.xyz.length);
-    for (let k = 0; k < s.xyz.length; k += 3) { pos[k] = (s.xyz[k] - cx) * sc; pos[k + 1] = (s.xyz[k + 2] - cz) * sc; pos[k + 2] = -(s.xyz[k + 1] - cy) * sc; }
+    const few = s.file !== 'units.ts' && s.idx.length / 3 > MAXTRI, v = few ? thin(s) : s, pos = new Float32Array(v.xyz.length);
+    for (let k = 0; k < v.xyz.length; k += 3) { pos[k] = (v.xyz[k] - cx) * sc; pos[k + 1] = (v.xyz[k + 2] - cz) * sc; pos[k + 2] = -(v.xyz[k + 1] - cy) * sc; }
     // le unità sono volumi chiusi con spigoli netti: si saldano solo superfici, faglie e DEM
-    const w = s.file === 'units.ts' ? null : weld(pos, s.idx);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(w ? w.pos : pos, 3)); g.setIndex(new THREE.BufferAttribute(w ? w.idx : Uint32Array.from(s.idx), 1)); g.computeVertexNormals();
+    const w = s.file === 'units.ts' ? null : weld(pos, v.idx);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(w ? w.pos : pos, 3)); g.setIndex(new THREE.BufferAttribute(w ? w.idx : Uint32Array.from(v.idx), 1)); g.computeVertexNormals();
     const dem = s.file === 'dem.ts', cs = colors(s), col = cs.col;
     // Phong: luce calcolata per pixel (Lambert la calcola per vertice e i triangoli grandi sembrano a scaglie);
     // polygonOffset tiene la superficie un filo dietro al reticolo dei triangoli
     const m = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: col, specular: 0x181818, shininess: 16, side: THREE.DoubleSide, transparent: dem, opacity: dem ? 0.55 : 1, depthWrite: !dem, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-    m.userData = { s, col, exp: cs.exp, bad: cs.bad, tone: cs.tone, dem, label: label(s), k: meshes.length };
+    m.userData = { s, few, col, exp: cs.exp, bad: cs.bad, tone: cs.tone, dem, label: label(s), k: meshes.length };
     m.visible = true; // all'apertura tutto acceso: DEM, faglie, superfici e unità
     meshes.push(m); (groups[s.file] || (groups[s.file] = new THREE.Group())).add(m);
   }
@@ -666,7 +721,7 @@ function showInfo(m) {
     const L = D.labels[v], it = glossTerm(v); return L && L[0] ? `${esc(v)}<small>${it ? glossLink(it) + ' · ' : ''}${esc(L[0])}</small>` : esc(v);
   };
   box.style.setProperty('--c', u.col); $('#infoSw').style.background = u.col;
-  $('#infoT').innerHTML = `<b>${esc(s.name)}</b><span>${u.label ? esc(u.label) + ' · ' : ''}${esc(s.file)}, ${(s.idx.length / 3).toLocaleString('it-IT')} triangoli</span>`;
+  $('#infoT').innerHTML = `<b>${esc(s.name)}</b><span>${u.label ? esc(u.label) + ' · ' : ''}${esc(s.file)}, ${(s.idx.length / 3).toLocaleString('it-IT')} triangoli${u.few ? ' (qui sfoltiti per la vista 3D; le verifiche usano quelli completi)' : ''}</span>`;
   // problemi di questo oggetto, presi dalla verifica
   const probs = state.R.sections.flatMap(x => x.items).filter(i => i.level !== 'ok' && ((i.ids || []).includes(s.name) || (i.msg.match(OBJ_RE) || []).includes(s.name)));
   const pb = probs.length ? `<div class="iprob"><b>${probs.length} ${probs.length === 1 ? 'problema' : 'problemi'}</b><ul>${probs.slice(0, 4).map(i => `<li class="${i.level}">${esc(i.msg.length > 160 ? i.msg.slice(0, 157) + '…' : i.msg)}</li>`).join('')}</ul>${u.bad && u.exp !== u.col ? `<p>Colore atteso: <span class="sw" style="background:${esc(u.exp)};vertical-align:-2px"></span> ${esc(u.exp)}</p>` : ''}</div>` : '';

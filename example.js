@@ -37,7 +37,7 @@
     const topo = (u, v) => 320 + 140 * Math.sin(u * 3.1) * Math.cos(v * 2.2) + 60 * v;
     const fx = u => 0.55 + 0.05 * u; // traccia della faglia
     const throwAt = (u, v) => (u > fx(v) ? -180 : 0);
-    const dem = surf('DEM_DEMO', (u, v) => [...xy(u, v), topo(u, v)], { color: '0.6 0.7 0.5 1' });
+    const dem = surf('dem', (u, v) => [...xy(u, v), topo(u, v)], { color: '0.6 0.7 0.5 1' });
     const h1 = (u, v) => [...xy(u, v), Math.min(topo(u, v) - 30, 80 - 120 * u + 40 * v + throwAt(u, v))];
     const h2 = (u, v) => [...xy(u, v), -420 - 140 * u + 50 * v + throwAt(u, v)];
     const horizons = surf('SRF_0001_001', h1) + surf('SRF_0001_002', h2, { color: '0.5 0.4 0.7 1' });
@@ -56,7 +56,7 @@
       'main_horizon_attributes.csv': 'id,code_model,name_surface,name_model,type_contact,color_surface,color_tone,age_min_surface,age_max_surface,evaluation_method,observation_method,id_ref_unit_up,id_ref_unit_down\nSRF_0001_001,DEMO,Base Plei,Modello Demo,CT_LITO,87,1,PLE1,PLE1,M003,S003,UNT_0001_001,UNT_0001_002\nSRF_0001_002,DEMO,Base Plio,Modello Demo,UN_ST,90,1,PLI1,PLI1,M003,S003,UNT_0001_002,nd\n',
       'main_horizon_derived_attribute.csv': 'id,code_model,mean_dip_azimuth,mean_dip_azimuth_uom,mean_dip,mean_dip_uom,mean_strike,mean_strike_uom\nSRF_0001_001,DEMO,95,deg,2,deg,5,deg\nSRF_0001_002,DEMO,95,deg,3,deg,5,deg\n',
       'main_unit_attributes.csv': 'id,code_model,name_unit,name_model,type_unit,type_lithology_main,type_lithology_sec,color_unit,color_tone,id_surface_top,id_surface_bottom,age_up,age_low,type_event_process,type_event_environment\nUNT_0001_001,DEMO,Sabbie Demo,Modello Demo,UNT_UBSU,sabbie,SI-CL0100,87,1,dem,SRF_0001_001,PLE3,PLE1,P001,E002\nUNT_0001_002,DEMO,Argille Demo,Modello Demo,UNT_UBSU,SI-CL0100,SI-CL0300,90,1,SRF_0001_001,SRF_0001_002,PLE1,PLI1,P001,E002\n',
-      'descriptor.json': JSON.stringify({ code: 'DEMO', name: 'Modello Demo', description: { it: 'Modello dimostrativo sintetico per provare lo strumento' }, author: 'Esempio', source: 'Dati inventati', doi: '', license: 'CC BY 4.0', 'creation datetime': '30/06/2025', 'publication datetime': '2025-09-01T00:00:00', meta_url: null }, null, 2)
+      'descriptor.json': JSON.stringify({ code: 'DEMO', name: 'Modello Demo', description: { it: 'Modello dimostrativo sintetico per provare lo strumento' }, author: 'Esempio', source: 'Dati inventati', doi: '', license: 'CC BY 4.0', 'creation_datetime': '30/06/2025', 'publication_datetime': '2025-09-01T00:00:00', meta_url: null }, null, 2)
     };
     const enc = new TextEncoder();
     return Object.entries(files).map(([path, t]) => ({ path: 'DEMO/' + path, bytes: enc.encode(t) }));

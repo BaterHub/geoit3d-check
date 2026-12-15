@@ -8,4 +8,4 @@
 - Logica in engine.js (validate, fix, report, templates); interfaccia in app.js; stile nel blocco style di index.html (variabili in :root).
 - Lo strumento diventerà ufficiale ISPRA. Lo stile va allineato a CARG-Gate (repo interno carg-gate). I progetti dell'ecosistema CARG stanno in _riferimenti/, che è in .gitignore: non copiarli interi nel repo e non committare quella cartella, prendi solo ciò che serve (colori, font, asset).
 - Pubblicazione prevista: GitHub Pages (baterhub.github.io/geoit3d-check) quando il repo sarà pubblico.
-- Difetti noti del notebook Python: rifiuta le colonne kinematics con soli interi; va in errore se una colonna *_uom è tutta vuota.
+- Difetti noti del notebook Python: rifiuta le colonne kinematics con soli interi; va in errore se una colonna *_uom è tutta vuota; in descriptor.json pretende 'creation datetime' e 'publication datetime' con lo spazio, mentre linee guida (§4.1.1) e Geo-IT3D usano il trattino basso (lo strumento accetta entrambi).

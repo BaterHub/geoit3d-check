@@ -38,7 +38,9 @@
     header: ['GOCAD', 'TSurf', 'HEADER', 'name:', 'NAME', 'AXIS_NAME', 'AXIS_UNIT', 'ZPOSITIVE', 'GOCAD_ORIGINAL_COORDINATE_SYSTEM', 'END_ORIGINAL_COORDINATE_SYSTEM', 'PROPERTIES', 'PROP_LEGAL_RANGES', 'NO_DATA_VALUES', 'PROPERTY_CLASSES', 'PROPERTY_KINDS', 'PROPERTY_SUBCLASSES', 'ESIZES', 'UNITS'],
     coord: ['TFACE', 'TSOLID', 'VRTX', 'PVRTX'], conn: ['TRGL', 'TETRA'], special: ['*visible:', '*solid*color:']
   };
-  const DESCRIPTOR = { code: 'str', name: 'str', description: 'dict', author: 'str', source: 'str', doi: 'str', license: 'str', 'creation datetime': 'date', 'publication datetime': 'date', meta_url: 'null' };
+  const DESCRIPTOR = { code: 'str', name: 'str', description: 'dict', author: 'str', source: 'str', doi: 'str', license: 'str', creation_datetime: 'date', publication_datetime: 'date', meta_url: 'null' };
+  // il notebook scrive queste due chiavi con lo spazio; linee guida (§4.1.1) e Geo-IT3D usano il trattino basso. Si accettano entrambe
+  const ALT = { creation_datetime: 'creation datetime', publication_datetime: 'publication datetime' };
   const NA = new Set(['', '#N/A', '#N/A N/A', '#NA', '-1.#IND', '-1.#QNAN', '-NaN', '-nan', '1.#IND', '1.#QNAN', '<NA>', 'N/A', 'NA', 'NULL', 'NaN', 'None', 'n/a', 'nan', 'null']);
   const SYN = { deg: ['degree', 'degrees', '°', 'gradi', 'grado', 'grad', 'deg.', 'dec', 'deg '], mm: ['millimetri', 'millimetro', 'millimeter', 'millimeters', 'millimetre', 'millimetres', 'mm.'] };
   const isNA = v => v === undefined || NA.has(v);
@@ -118,6 +120,15 @@
   }
 
   /* ---------- GOCAD ---------- */
+  // una riga di un oggetto GOCAD (s senza spazi ai lati, n = numero di riga)
+  function tsLine(cur, s, n) {
+    if (s.startsWith('name:')) { if (cur.name === null) cur.name = s.split('name:')[1].trim(); }
+    else if (s.startsWith('VRTX') || s.startsWith('PVRTX')) { const p = s.split(/\s+/); if (p.length >= 5) { const id = Number(p[1]), x = Number(p[2]), y = Number(p[3]), z = Number(p[4]); if (Number.isInteger(id) && [x, y, z].every(Number.isFinite)) { cur.ids.push(id); cur.xyz.push(x, y, z); } else cur.bad.push(n); } }
+    // ATOM id rif: nuovo vertice che riusa le coordinate del vertice rif
+    else if (/^P?ATOM\b/.test(s)) { const p = s.split(/\s+/), id = Number(p[1]), ref = Number(p[2]), k = cur.ids.indexOf(ref), v = cur.big ? cur.xyz.a : cur.xyz; if (Number.isInteger(id) && k >= 0) { cur.ids.push(id); cur.xyz.push(v[3 * k], v[3 * k + 1], v[3 * k + 2]); cur.atoms = (cur.atoms || 0) + 1; } else cur.bad.push(n); }
+    else if (s.startsWith('TRGL')) { const p = s.split(/\s+/); if (p.length >= 4) { const t = [Number(p[1]), Number(p[2]), Number(p[3])]; if (t.every(Number.isInteger)) cur.big ? cur.tri.push(...t) : cur.tri.push(t); else cur.bad.push(n); } }
+    else if (s.startsWith('TETRA')) { const p = s.split(/\s+/); if (p.length >= 5) { const t = [1, 2, 3, 4].map(k => Number(p[k])); if (t.every(Number.isInteger)) cur.tet.push(t); else cur.bad.push(n); } }
+  }
   function parseTS(text) {
     const objs = []; let cur = null; const lines = text.split(/\r?\n/);
     const close = () => { if (cur && cur.name !== null) objs.push(cur); };
@@ -125,18 +136,151 @@
       const s = lines[n].trim();
       if (s.startsWith('GOCAD ')) { close(); cur = { name: null, line: n + 1, ids: [], xyz: [], tri: [], tet: [], bad: [] }; }
       else if (!cur) continue;
-      else if (s.startsWith('name:')) { if (cur.name === null) cur.name = s.split('name:')[1].trim(); }
-      else if (s.startsWith('VRTX') || s.startsWith('PVRTX')) { const p = s.split(/\s+/); if (p.length >= 5) { const id = Number(p[1]), x = Number(p[2]), y = Number(p[3]), z = Number(p[4]); if (Number.isInteger(id) && [x, y, z].every(Number.isFinite)) { cur.ids.push(id); cur.xyz.push(x, y, z); } else cur.bad.push(n + 1); } }
-      // ATOM id rif: nuovo vertice che riusa le coordinate del vertice rif
-      else if (/^P?ATOM\b/.test(s)) { const p = s.split(/\s+/), id = Number(p[1]), ref = Number(p[2]), k = cur.ids.indexOf(ref); if (Number.isInteger(id) && k >= 0) { cur.ids.push(id); cur.xyz.push(cur.xyz[3 * k], cur.xyz[3 * k + 1], cur.xyz[3 * k + 2]); cur.atoms = (cur.atoms || 0) + 1; } else cur.bad.push(n + 1); }
-      else if (s.startsWith('TRGL')) { const p = s.split(/\s+/); if (p.length >= 4) { const t = [Number(p[1]), Number(p[2]), Number(p[3])]; if (t.every(Number.isInteger)) cur.tri.push(t); else cur.bad.push(n + 1); } }
-      else if (s.startsWith('TETRA')) { const p = s.split(/\s+/); if (p.length >= 5) { const t = [1, 2, 3, 4].map(k => Number(p[k])); if (t.every(Number.isInteger)) cur.tet.push(t); else cur.bad.push(n + 1); } }
+      else tsLine(cur, s, n + 1);
     }
     close();
     return objs;
   }
 
-  function checkKeywords(text) {
+  /* ---------- GOCAD grandi ----------
+     Un DEM a 10 m su un foglio intero supera facilmente 500 MB e il browser non può contenere un testo così lungo
+     (TextDecoder restituisce una stringa vuota). Sopra API.BIG byte i .ts si leggono direttamente dai byte: vertici e triangoli
+     in vettori numerici, e di ogni serie di righe uguali (VRTX, TRGL) resta nel testo solo la prima, con il suo numero di riga. */
+  const isBig = (n, b) => n.endsWith('.ts') && b.length > API.BIG;
+  // risultati già calcolati per gli stessi byte: se si ricarica un altro file, quello grande non si rilegge
+  const MEMO = new WeakMap(), memo = (b, k, f) => { let m = MEMO.get(b); if (!m) MEMO.set(b, m = {}); return k in m ? m[k] : (m[k] = f()); };
+  class Grow {
+    constructor(T, w) { this.a = new T(3072); this.n = 0; this.w = w; }
+    get length() { return this.n / this.w; }
+    push(...v) { if (this.n + v.length > this.a.length) this.more(); for (const x of v) this.a[this.n++] = x; }
+    more() { const b = new this.a.constructor(this.a.length * 2); b.set(this.a); this.a = b; }
+    indexOf(v) { const k = this.a.indexOf(v); return k < this.n ? k : -1; }
+    done() { return this.a.subarray(0, this.n); }
+  }
+  // i byte sono UTF-8 valido? (a blocchi, senza tenere il testo)
+  function utf8ok(b) {
+    const d = new TextDecoder('utf-8', { fatal: true });
+    try { for (let i = 0; i < b.length; i += 1 << 24) d.decode(b.subarray(i, i + (1 << 24)), { stream: true }); d.decode(); return true; } catch (e) { return false; }
+  }
+  const P10 = Array.from({ length: 23 }, (_, k) => Number('1e' + k));
+  function readBig(bytes) {
+    const bom = bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF, utf8 = utf8ok(bytes), b = bom && utf8 ? bytes.subarray(3) : bytes, N = b.length;
+    const td = new TextDecoder(utf8 ? 'utf-8' : 'windows-1252', { ignoreBOM: true }), str = (i, j) => td.decode(b.subarray(i, j));
+    const objs = [], keep = [], nums = []; let cur = null, run = '', line = 0, i = 0, p = 0, e = 0, cr = false;
+    const close = () => { if (cur && cur.name !== null) { cur.ids = cur.ids.done(); cur.xyz = cur.xyz.done(); objs.push(cur); } };
+    // numero a partire da p; NaN se la scrittura non è quella semplice (la riga passa allora al lettore normale)
+    const num = () => {
+      while (p < e && (b[p] === 32 || b[p] === 9)) p++;
+      const s = p; let neg = false, m = 0, dg = 0, fr = -1;
+      if (b[p] === 45) { neg = true; p++; }
+      for (; p < e; p++) { const c = b[p]; if (c >= 48 && c <= 57) { m = m * 10 + c - 48; if (m) dg++; if (fr >= 0) fr++; } else if (c === 46 && fr < 0) fr = 0; else break; }
+      if (p === s || (p < e && b[p] !== 32 && b[p] !== 9)) return NaN;
+      if (dg > 15 || fr > 22) return Number(str(s, p));
+      if (p - s - (neg ? 1 : 0) - (fr >= 0 ? 1 : 0) === 0) return NaN;
+      const v = fr > 0 ? m / P10[fr] : m; return neg ? -v : v;
+    };
+    const small = v => Number.isInteger(v) && Math.abs(v) < 2147483648;
+    while (i < N) {
+      let j = b.indexOf(10, i); if (j < 0) j = N;
+      line++; e = j; if (e > i && b[e - 1] === 13) { e--; cr = true; }
+      p = i; while (p < e && (b[p] === 32 || b[p] === 9)) p++;
+      while (e > p && (b[e - 1] === 32 || b[e - 1] === 9)) e--;
+      let kind = '', ok = false; const c = b[p];
+      if (c === 86 && b[p + 1] === 82 && b[p + 2] === 84 && b[p + 3] === 88 && b[p + 4] === 32) { kind = 'VRTX'; p += 5; }
+      else if (c === 80 && b[p + 1] === 86 && b[p + 2] === 82 && b[p + 3] === 84 && b[p + 4] === 88 && b[p + 5] === 32) { kind = 'PVRTX'; p += 6; }
+      else if (c === 84 && b[p + 1] === 82 && b[p + 2] === 71 && b[p + 3] === 76 && b[p + 4] === 32) { kind = 'TRGL'; p += 5; }
+      if (kind) {
+        if (!cur) ok = true;
+        else if (kind === 'TRGL') { const x = num(), y = num(), z = num(); if (small(x) && small(y) && small(z)) { cur.tri.push(x, y, z); ok = true; } }
+        else { const id = num(), x = num(), y = num(), z = num(); if (small(id) && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) { cur.ids.push(id); cur.xyz.push(x, y, z); ok = true; } }
+      }
+      if (!ok || kind !== run) {
+        const l = str(i, j), s = l.trim();
+        if (kind !== run || !kind) { keep.push(l); nums.push(line); }
+        if (!ok) {
+          if (s.startsWith('GOCAD ')) { close(); cur = { big: true, name: null, line, ids: new Grow(Int32Array, 1), xyz: new Grow(Float64Array, 1), tri: new Grow(Int32Array, 3), tet: [], bad: [] }; }
+          else if (cur) tsLine(cur, s, line);
+        }
+        run = kind;
+      }
+      i = j + 1;
+    }
+    close();
+    return { text: keep.join('\n'), nums, objs, utf8, bom: bom && utf8, big: true, cr };
+  }
+  // controlli e indici dei triangoli di un oggetto letto con readBig: stessi risultati di quelli sugli oggetti normali
+  function bigMesh(o) {
+    if (o.mesh) return o.mesh;
+    const t = o.tri.done(), n = t.length / 3; let max = -1, min = 0;
+    for (const id of o.ids) { if (id > max) max = id; if (id < min) min = id; }
+    let at;
+    if (min >= 0 && max < 1e8) { const m = new Int32Array(max + 1).fill(-1); o.ids.forEach((id, k) => { m[id] = k; }); at = v => (v >= 0 && v <= max ? m[v] : -1); }
+    else { const m = new Map(); o.ids.forEach((id, k) => m.set(id, k)); at = v => { const k = m.get(v); return k === undefined ? -1 : k; }; }
+    const cnt = () => ({ length: 0, es: [], slice(a, z) { return this.es.slice(a, z); }, put(x) { if (this.length++ < 3) this.es.push(x); } });
+    const miss = cnt(), degen = cnt(), idx = new Uint32Array(t.length); let k = 0;
+    for (let q = 0; q < 3 * n; q += 3) {
+      const a = t[q], b = t[q + 1], c = t[q + 2], A = at(a), B = at(b), C = at(c), no = A < 0 || B < 0 || C < 0, dg = a === b || a === c || b === c;
+      if (no) miss.put([a, b, c]); if (dg) degen.put([a, b, c]);
+      if (!no && !dg) { idx[k++] = A; idx[k++] = B; idx[k++] = C; }
+    }
+    o.tri = { length: n };
+    return (o.mesh = { miss, degen, idx: idx.subarray(0, k) });
+  }
+  // correzioni su un .ts grande: un blocco di righe alla volta, scritto in un unico vettore di byte
+  function fixBig(bytes, hdr, atom) {
+    const bom = bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF, utf8 = utf8ok(bytes), b = bom && utf8 ? bytes.subarray(3) : bytes, N = b.length, ch = [];
+    const cr = b.indexOf(13) >= 0; let hi = 0, at = null, hf = null;
+    if (!utf8) ch.push('convertito in UTF-8'); if (bom && utf8) ch.push('tolto il BOM'); if (cr) ch.push('fine riga LF');
+    if (utf8 && !hdr && !atom) {
+      if (!cr) return { bytes: b, ch };
+      const out = new Uint8Array(N); let k = 0;
+      for (let i = 0; i < N; i++) { const c = b[i]; if (c !== 13) out[k++] = c; else if (b[i + 1] !== 10) out[k++] = 10; }
+      return { bytes: out.subarray(0, k), ch };
+    }
+    let nAtom = 0;
+    if (atom) { const r = readBig(bytes), refs = new Set(), al = r.text.split('\n').map(l => l.trim()).filter(l => /^P?ATOM\b/.test(l)); al.forEach(l => refs.add(l.split(/\s+/)[2])); nAtom = al.length; at = atomFixer(refs); }
+    if (hdr) hf = headerFixer();
+    if (!utf8) for (let i = 0; i < N; i++) if (b[i] > 127) hi++;
+    const out = new Uint8Array(N + 2 * hi + 120 * nAtom + 1024), enc = new TextEncoder(), td = new TextDecoder(utf8 ? 'utf-8' : 'windows-1252', { ignoreBOM: true }); let k = 0;
+    for (let i = 0; i < N;) {
+      let j = i + (1 << 24) >= N ? N : b.indexOf(10, i + (1 << 24)) + 1; if (!j) j = N;
+      let L = td.decode(b.subarray(i, j)).replace(/\r\n?/g, '\n').split('\n'); const last = L.pop(); // dopo l'ultimo a capo resta '' (o la riga finale senza a capo)
+      if (last !== '') L.push(last);
+      if (hf) L = L.map(hf.line).filter(l => l !== null);
+      if (at) L = L.map(at.line);
+      const r = enc.encodeInto(L.join('\n') + (last === '' && L.length ? '\n' : ''), out.subarray(k)); k += r.written; i = j;
+    }
+    if (hf && hf.n()) ch.push(`intestazioni GOCAD sistemate (${hf.n()})`); if (at && at.n()) ch.push(`${at.n()} righe ATOM trasformate in VRTX`);
+    return { bytes: out.subarray(0, k), ch };
+  }
+  // intestazioni GOCAD come le legge Geo-IT3D: 'name:ID' senza spazi, '}' su una riga a sé
+  function headerFixer() {
+    let inH = false, c = 0;
+    return { n: () => c, line: l => {
+      const s = l.trim();
+      if (/^HEADER\s*\{\s*$/.test(s) || (/^PROPERTY_CLASS_HEADER\b.*\{/.test(s) && !s.includes('}'))) { inH = true; return l; }
+      if (!inH) return l;
+      if (s.includes('}')) { inH = false; if (/name\s*:/.test(s)) { c++; const kv = s.replace(/\}\s*$/, '').trim(); return kv.replace(/^name\s*:\s*/, 'name:') + '\n}'; } return l; }
+      // righe vuote e commenti senza ':' dentro l'intestazione: il lettore di Geo-IT3D si fermerebbe
+      if (s === '' || (s.startsWith('#') && !s.includes(':'))) { c++; return null; }
+      if (/^name\s*:/.test(s)) { const v = 'name:' + s.replace(/^name\s*:\s*/, ''); if (v !== l) c++; return v; }
+      return l;
+    } };
+  }
+  // ATOM id rif → VRTX id x y z con le coordinate del vertice rif (stessa geometria, leggibile da Geo-IT3D); refs: i soli vertici da ricordare
+  function atomFixer(refs) {
+    let xyz = new Map(), c = 0; const put = (k, v) => { if (!refs || refs.has(k)) xyz.set(k, v); };
+    return { n: () => c, line: l => {
+      const s = l.trim(); if (refs && s.startsWith('TRGL')) return l;
+      const p = s.split(/\s+/);
+      if (/^GOCAD\s/.test(s)) xyz = new Map();
+      else if (/^P?VRTX\b/.test(s) && p.length >= 5) put(p[1], p.slice(2, 5).join(' '));
+      else if (/^P?ATOM\b/.test(s) && xyz.has(p[2])) { const v = xyz.get(p[2]); put(p[1], v); c++; return `VRTX ${p[1]} ${v}`; }
+      return l;
+    } };
+  }
+
+  function checkKeywords(text, nums) {
     const errs = [], seen = new Set(); let sec = null;
     const sw = (s, arr) => arr.some(k => s.startsWith(k));
     const lines = text.split(/\r?\n/);
@@ -148,8 +292,8 @@
       const w = s.split(/\s+/)[0];
       const allowed = sec === 'header' ? KW.header : sec === 'coord' ? KW.coord : sec === 'conn' ? KW.conn : null;
       const where = { header: "nell'intestazione dell'oggetto", coord: 'fra i vertici (VRTX)', conn: 'fra i triangoli (TRGL)' }[sec];
-      if (allowed && !sw(s, allowed)) { const k = sec + w; if (!seen.has(k)) { seen.add(k); errs.push({ w, line: n + 1, msg: `la riga comincia con '${w}', che non è ammesso ${where}` }); } }
-      if (!sw(s, KW.header.concat(KW.coord, KW.conn, KW.special)) && !sw(s, ['*', 'PROPERTY', 'SOLID']) && !seen.has('?' + w) && !(allowed && seen.has(sec + w))) { seen.add('?' + w); errs.push({ w, line: n + 1, msg: `la riga comincia con '${w}', che non fa parte del formato TSurf previsto` }); }
+      if (allowed && !sw(s, allowed)) { const k = sec + w; if (!seen.has(k)) { seen.add(k); errs.push({ w, line: nums ? nums[n] : n + 1, msg: `la riga comincia con '${w}', che non è ammesso ${where}` }); } }
+      if (!sw(s, KW.header.concat(KW.coord, KW.conn, KW.special)) && !sw(s, ['*', 'PROPERTY', 'SOLID']) && !seen.has('?' + w) && !(allowed && seen.has(sec + w))) { seen.add('?' + w); errs.push({ w, line: nums ? nums[n] : n + 1, msg: `la riga comincia con '${w}', che non fa parte del formato TSurf previsto` }); }
     }
     return errs;
   }
@@ -231,7 +375,7 @@
     extra.filter(e => e.dup).forEach(e => add(s1, 'warn', e.name, `Ci sono due file chiamati '${e.name}' in cartelle diverse: viene usato il primo.`));
 
     const txt = {};
-    for (const n of REQUIRED.concat(Object.keys(OPTIONAL))) if (byName[n]) txt[n] = decode(byName[n].bytes);
+    for (const n of REQUIRED.concat(Object.keys(OPTIONAL))) if (byName[n]) txt[n] = isBig(n, byName[n].bytes) ? memo(byName[n].bytes, 'read', () => readBig(byName[n].bytes)) : decode(byName[n].bytes);
 
     /* 2. codifica */
     const s2 = sec('codifica', 'Codifica e fine riga', 'File in UTF-8 con terminazioni di riga LF (stile Unix).');
@@ -392,21 +536,21 @@
     const cms = new Set(); Object.values(T).forEach(t => t.rows.forEach(o => { if (!isNA(o.code_model)) cms.add(o.code_model.trim()); }));
 
     /* 8. GOCAD */
-    const s8 = sec('gocad', 'Geometrie GOCAD', 'Come sono scritti i file .ts: righe ammesse, vertici e triangoli completi, nomi uguali agli ID dei CSV.');
+    const s8 = sec('gocad', 'Geometrie GOCAD', 'Come sono scritti i file .ts: righe ammesse, vertici e triangoli completi, nomi uguali agli ID dei CSV (la topografia in dem.ts si chiama "dem").');
     const bbox = {};
     for (const n of ['dem.ts', 'faults.ts', 'horizons.ts', 'units.ts']) {
       if (!txt[n]) continue;
-      const text = txt[n].text, objs = parseTS(text); let e = 0;
-      if (!objs.length) { add(s8, 'err', n, "Non trovo nessuna geometria: nessun oggetto ha la riga 'name:'.", { how: `Ogni geometria comincia con la riga 'GOCAD TSurf 1' e ha nell'intestazione il suo nome${GOCAD[n] ? `, per esempio 'name:${GOCAD[n].pfx}_0001_001'` : ", nella riga 'name:'"}. Se il file è vuoto o binario, esporta di nuovo in formato GOCAD TSurf di testo.` }); continue; }
-      for (const k of checkKeywords(text).slice(0, 20)) { e++; add(s8, 'err', n, `Riga ${k.line}: ${k.msg}.`, Object.assign({ how: keywordHelp(k.w, k.line) }, /^P?ATOM$/.test(k.w) ? { fix: { tsatom: n } } : {})); }
+      const text = txt[n].text, objs = txt[n].objs || parseTS(text); let e = 0;
+      if (!objs.length) { add(s8, 'err', n, "Non trovo nessuna geometria: nessun oggetto ha la riga 'name:'.", { how: `${GOCAD[n] ? `Ogni geometria comincia con la riga 'GOCAD TSurf 1' e ha nell'intestazione il suo nome, uguale all'id del CSV: per esempio 'name:${GOCAD[n].pfx}_0001_001'` : "Il file comincia con la riga 'GOCAD TSurf 1' e ha nell'intestazione il nome della topografia, che è 'name:dem'"}. Se il file è vuoto o binario, esporta di nuovo in formato GOCAD TSurf di testo.` }); continue; }
+      for (const k of checkKeywords(text, txt[n].nums).slice(0, 20)) { e++; add(s8, 'err', n, `Riga ${k.line}: ${k.msg}.`, Object.assign({ how: keywordHelp(k.w, k.line) }, /^P?ATOM$/.test(k.w) ? { fix: { tsatom: n } } : {})); }
       let nv = 0, nt = 0; const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
       for (const o of objs) {
         nv += o.ids.length; nt += o.tri.length;
         if (o.bad.length) { e++; add(s8, 'err', n, `${o.name}: ${o.bad.length === 1 ? 'una riga di vertici o triangoli non si legge (riga' : `${o.bad.length} righe di vertici o triangoli non si leggono (righe`} ${rowsTxt(o.bad)}).`, { how: "Un vertice si scrive 'VRTX numero X Y Z', un triangolo 'TRGL a b c'. In quelle righe cerca un numero mancante, una lettera o la virgola al posto del punto decimale." }); }
         if (!o.ids.length) { e++; add(s8, 'err', n, `${o.name}: l'oggetto è vuoto, non ha vertici.`, { how: 'Esporta di nuovo questa superficie. Se non serve, toglila dal file e togli la sua riga dal CSV.' }); continue; }
         if (!o.tri.length && !o.tet.length) { e++; add(s8, 'err', n, `${o.name}: ci sono i vertici ma nessun triangolo, quindi non è una superficie.`, { how: 'Di solito è stata esportata una nuvola di punti o una linea: esporta la superficie triangolata (TSurf).' }); }
-        const ids = new Map(o.ids.map((id, k) => [id, k]));
-        const miss = o.tri.filter(t => !t.every(v => ids.has(v))), degen = o.tri.filter(t => t[0] === t[1] || t[0] === t[2] || t[1] === t[2]);
+        const big = o.big ? bigMesh(o) : null, ids = new Map(o.big && !o.tet.length ? [] : Array.from(o.ids, (id, k) => [id, k]));
+        const miss = big ? big.miss : o.tri.filter(t => !t.every(v => ids.has(v))), degen = big ? big.degen : o.tri.filter(t => t[0] === t[1] || t[0] === t[2] || t[1] === t[2]);
         const tmiss = o.tet.filter(t => !t.every(v => ids.has(v))), tdeg = o.tet.filter(t => new Set(t).size < 4);
         if (miss.length) { e++; add(s8, 'err', n, `${o.name}: ${miss.length === 1 ? 'un triangolo richiama' : `${miss.length} triangoli richiamano`} vertici che non esistono (es. ${miss.slice(0, 3).map(t => 'TRGL ' + t.join(' ')).join(', ')}).`, { how: 'I tre numeri dopo TRGL devono essere numeri di vertici (VRTX) dello stesso oggetto. Di solito il file è stato tagliato o unito a mano: esporta di nuovo la superficie.' }); }
         if (degen.length) { e++; add(s8, 'err', n, `${o.name}: ${degen.length === 1 ? 'un triangolo usa' : `${degen.length} triangoli usano`} due volte lo stesso vertice, quindi ${degen.length === 1 ? 'ha' : 'hanno'} area nulla (es. ${degen.slice(0, 3).map(t => 'TRGL ' + t.join(' ')).join(', ')}).`, { how: 'Cancella quelle righe TRGL: non disegnano niente, quindi la superficie non cambia. In alternativa usa la pulizia della mesh del software di modellazione.' }); }
@@ -415,7 +559,7 @@
         const zs = new Set(); for (let k = 2; k < o.xyz.length && zs.size < 4; k += 3) zs.add(o.xyz[k]);
         if (zs.size < 4) add(s8, 'warn', n, `${o.name}: i vertici hanno meno di 4 quote diverse, la superficie sembra piatta.`, { how: 'Se è davvero orizzontale non fare niente. Altrimenti controlla che le quote (Z) siano state esportate.' });
         for (let k = 0; k < o.xyz.length; k += 3) { for (let a = 0; a < 3; a++) { const v = o.xyz[k + a]; if (v < bb[a]) bb[a] = v; if (v > bb[a + 3]) bb[a + 3] = v; } }
-        const idx = []; for (const t of o.tri) if (t.every(v => ids.has(v)) && !(t[0] === t[1] || t[0] === t[2] || t[1] === t[2])) idx.push(ids.get(t[0]), ids.get(t[1]), ids.get(t[2]));
+        const idx = big ? big.idx : []; if (!big) for (const t of o.tri) if (t.every(v => ids.has(v)) && !(t[0] === t[1] || t[0] === t[2] || t[1] === t[2])) idx.push(ids.get(t[0]), ids.get(t[1]), ids.get(t[2]));
         R.surfaces.push({ file: n, name: o.name, xyz: o.xyz, idx });
       }
       bbox[n] = bb;
@@ -452,7 +596,9 @@
       if (j) {
         let e = 0;
         const iso = v => /^\d{4}-\d{2}-\d{2}([T ]\d{2}(:\d{2}(:\d{2}(\.\d{1,6})?)?)?)?(Z|[+-]\d{2}:?\d{2})?$/.test(v) && !isNaN(Date.parse(v.slice(0, 10)));
-        for (const [k, ty] of Object.entries(DESCRIPTOR)) {
+        const used = new Set();
+        for (const [k0, ty] of Object.entries(DESCRIPTOR)) {
+          const k = !(k0 in j) && ALT[k0] in j ? ALT[k0] : k0; used.add(k);
           if (!(k in j)) { e++; add(s9, 'err', 'descriptor.json', `Campo obbligatorio mancante: '${k}'.`); continue; }
           const v = j[k];
           if (ty === 'date') { if (typeof v !== 'string') { e++; add(s9, 'err', 'descriptor.json', `'${k}': deve essere una stringa con data ISO (es. 2025-06-30T00:00:00).`); } else if (!iso(v)) { e++; const d = v.trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/); const to = d ? `${d[3]}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}T00:00:00` : null; add(s9, 'err', 'descriptor.json', `'${k}': formato data non valido ('${v}'). Usa AAAA-MM-GG o AAAA-MM-GGThh:mm:ss.` + (to ? ` Diventerebbe ${to}.` : ''), to ? { fix: { json: [k, to] } } : null); } }
@@ -460,7 +606,7 @@
           else if (ty === 'dict') { if (!v || typeof v !== 'object' || Array.isArray(v)) { e++; add(s9, 'err', 'descriptor.json', `Tipo errato in '${k}': atteso un oggetto { … }, trovato ${Array.isArray(v) ? 'una lista' : typeof v === 'string' ? 'una stringa' : String(v)}.`); } }
           else if (typeof v !== 'string') { e++; add(s9, 'err', 'descriptor.json', `Tipo errato in '${k}': attesa una stringa.`); }
         }
-        Object.keys(j).filter(k => !(k in DESCRIPTOR)).forEach(k => add(s9, 'warn', 'descriptor.json', `Campo non previsto: '${k}'.`));
+        Object.keys(j).filter(k => !used.has(k)).forEach(k => add(s9, 'warn', 'descriptor.json', `Campo non previsto: '${k}'.`));
         if (typeof j.code === 'string' && cms.size && ![...cms].every(c => c === j.code)) add(s9, 'warn', 'descriptor.json', `Il code del descriptor ('${j.code}') è diverso dal code_model dei CSV (${list([...cms])}).`, { extra: true });
         // linee guida §5: name è il nome sintetico del modello, al massimo 15 caratteri
         if (typeof j.name === 'string' && j.name.trim().length > 15) add(s9, 'warn', 'descriptor.json', `Il nome del modello ('name') supera il limite di 15 caratteri: '${j.name}' ne ha ${j.name.trim().length}.`, { extra: true, how: "Il limite va rispettato, spazi compresi: scrivi in 'name' un nome breve e metti quello completo in 'description'." });
@@ -558,17 +704,18 @@
       // GOCAD: intestazione come la legge il parser del visualizzatore
       for (const n of ['dem.ts', 'faults.ts', 'horizons.ts', 'units.ts']) {
         if (!txt[n]) continue;
-        const text = txt[n].text, lines = text.split('\n'), probs = [], parts = [], fixable = [];
+        const text = txt[n].text, lines = text.split('\n'), nums = txt[n].nums, probs = [], parts = [], fixable = [];
         // il server apre il file in UTF-8 e riconosce un oggetto solo se la riga comincia con 'GOCAD TSurf'
         if (txt[n].bom) { probs.push("all'inizio del file c'è un carattere invisibile (BOM), che impedisce di riconoscere la riga 'GOCAD TSurf'"); fixable.push(1); }
         if (!txt[n].utf8) { probs.push('il file non è in UTF-8 (ci sono caratteri accentati in un\'altra codifica)'); fixable.push(1); }
-        if (/\r/.test(text)) { probs.push('le righe finiscono alla maniera di Windows (CRLF): il nome dell\'oggetto verrebbe letto con un carattere in più'); fixable.push(1); }
+        if (txt[n].cr || /\r/.test(text)) { probs.push('le righe finiscono alla maniera di Windows (CRLF): il nome dell\'oggetto verrebbe letto con un carattere in più'); fixable.push(1); }
         if (/^\s*GOCAD\s+TSolid/m.test(text)) probs.push('ci sono volumi TSolid (tetraedri): Geo-IT3D legge solo superfici TSurf, quindi esporta la superficie che racchiude il volume');
         const first = lines.map(l => l.trim()).find(s => s && !s.startsWith('#'));
         if (first && !/^GOCAD\s/.test(first)) probs.push(`la prima riga utile è '${first.slice(0, 30)}' invece di 'GOCAD TSurf 1'`);
         let obj = null, inH = false;
         const objs = [];
         lines.forEach((raw, k) => {
+          if (nums) k = nums[k] - 1;
           const l = raw.replace(/\r$/, ''), s = l.trim();
           if (/^GOCAD\s/.test(s)) { obj = { line: k + 1, hdr: false, tface: 0, name: null, end: false, atom: 0 }; objs.push(obj); inH = false; return; }
           if (!obj) return;
@@ -594,7 +741,7 @@
         // ATOM: il lettore di Geo-IT3D non le registra come vertici e si ferma sui triangoli che le usano
         const atoms = objs.reduce((a, o) => a + o.atom, 0);
         if (atoms) { probs.push(atoms === 1 ? "c'è una riga ATOM, che non sa interpretare" : `ci sono ${atoms} righe ATOM, che non sa interpretare`); fixable.push(1); }
-        if (probs.length) add(s11, 'warn', n, probs.length === 1 ? `Geo-IT3D non riuscirebbe a leggere questo file: ${probs[0]}.` : `Geo-IT3D non riuscirebbe a leggere questo file, per ${probs.length} motivi:`, Object.assign(probs.length > 1 ? { more: probs.slice(0, 6).concat(probs.length > 6 ? [`e altri ${probs.length - 6}`] : []) } : {}, fixable.length === probs.length ? { fix: { tshdr: n, tsatom: atoms ? n : null } } : { how: "Correggi le righe indicate con un editor di testo, oppure esporta di nuovo il file. Un'intestazione corretta è: 'GOCAD TSurf 1', poi 'HEADER {', poi 'name:ID', poi '}', ognuno su una riga." }, BL));
+        if (probs.length) add(s11, 'warn', n, probs.length === 1 ? `Geo-IT3D non riuscirebbe a leggere questo file: ${probs[0]}.` : `Geo-IT3D non riuscirebbe a leggere questo file, per ${probs.length} motivi:`, Object.assign(probs.length > 1 ? { more: probs.slice(0, 6).concat(probs.length > 6 ? [`e altri ${probs.length - 6}`] : []) } : {}, fixable.length === probs.length ? { fix: { tshdr: n, tsatom: atoms ? n : null } } : { how: "Correggi le righe indicate con un editor di testo, oppure esporta di nuovo il file. Un'intestazione corretta è: 'GOCAD TSurf 1', poi 'HEADER {', poi '" + (GOCAD[n] ? `name:${GOCAD[n].pfx}_0001_001` : 'name:dem') + "', poi '}', ognuno su una riga." }, BL));
         const noEnd = objs.filter(o => !o.end);
         if (noEnd.length) add(s11, 'warn', n, `${noEnd.length === 1 ? "Un oggetto non finisce con la riga 'END'" : `${noEnd.length} oggetti non finiscono con la riga 'END'`} (es. quello che inizia alla riga ${noEnd[0].line}): Geo-IT3D ${noEnd.length === 1 ? 'lo' : 'li'} scarterebbe senza avvisare.`, Object.assign({ how: "Dopo l'ultimo triangolo di ogni oggetto aggiungi una riga con scritto solo 'END'. Se mancano anche dei triangoli il file è stato tagliato: esportalo di nuovo." }, BL));
         const multi = objs.filter(o => o.tface > 1);
@@ -679,6 +826,7 @@
     for (const it of all) if (it.fix.rename) { const [a, b] = it.fix.rename; if (out[a] && !out[b]) { out[b] = out[a]; delete out[a]; log.push(`Rinominato '${a}' in '${b}'.`); } }
     const enc = new TextEncoder();
     for (const n of Object.keys(out).filter(n => n.endsWith('.csv') || n.endsWith('.ts') || n.endsWith('.json'))) {
+      if (isBig(n, out[n])) { const h = all.some(i => i.fix.tshdr === n), a = all.some(i => i.fix.tsatom === n), r = memo(out[n], 'fix' + h + a, () => fixBig(out[n], h, a)); if (r.ch.length) { out[n] = r.bytes; log.push(`${n}: ${r.ch.join(', ')}.`); } continue; }
       const d = decode(out[n]); let t = d.text; const ch = [];
       if (!d.utf8) ch.push('convertito in UTF-8'); if (d.bom) ch.push('tolto il BOM');
       if (/\r\n?/.test(t)) { t = t.replace(/\r\n?/g, '\n'); ch.push('fine riga LF'); }
@@ -699,33 +847,8 @@
         // virgolette inutili: Geo-IT3D le leggerebbe come parte del valore
         if (all.some(i => i.fix.unquote === n) && t.includes('"')) { const p = parseCSV(t, ','); if (!p.rows.some(r => r.some(v => /[,\n"]/.test(v)))) { t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('tolte le virgolette'); } }
       }
-      // intestazioni GOCAD come le legge Geo-IT3D: 'name:ID' senza spazi, '}' su una riga a sé
-      if (n.endsWith('.ts') && all.some(i => i.fix.tshdr === n)) {
-        let inH = false, c = 0;
-        t = t.split('\n').map(l => {
-          const s = l.trim();
-          if (/^HEADER\s*\{\s*$/.test(s) || (/^PROPERTY_CLASS_HEADER\b.*\{/.test(s) && !s.includes('}'))) { inH = true; return l; }
-          if (!inH) return l;
-          if (s.includes('}')) { inH = false; if (/name\s*:/.test(s)) { c++; const kv = s.replace(/\}\s*$/, '').trim(); return kv.replace(/^name\s*:\s*/, 'name:') + '\n}'; } return l; }
-          // righe vuote e commenti senza ':' dentro l'intestazione: il lettore di Geo-IT3D si fermerebbe
-          if (s === '' || (s.startsWith('#') && !s.includes(':'))) { c++; return null; }
-          if (/^name\s*:/.test(s)) { const v = 'name:' + s.replace(/^name\s*:\s*/, ''); if (v !== l) c++; return v; }
-          return l;
-        }).filter(l => l !== null).join('\n');
-        if (c) ch.push(`intestazioni GOCAD sistemate (${c})`);
-      }
-      // ATOM id rif → VRTX id x y z con le coordinate del vertice rif (stessa geometria, leggibile da Geo-IT3D)
-      if (n.endsWith('.ts') && all.some(i => i.fix.tsatom === n)) {
-        let xyz = new Map(), c = 0;
-        t = t.split('\n').map(l => {
-          const s = l.trim(), p = s.split(/\s+/);
-          if (/^GOCAD\s/.test(s)) xyz = new Map();
-          else if (/^P?VRTX\b/.test(s) && p.length >= 5) xyz.set(p[1], p.slice(2, 5).join(' '));
-          else if (/^P?ATOM\b/.test(s) && xyz.has(p[2])) { xyz.set(p[1], xyz.get(p[2])); c++; return `VRTX ${p[1]} ${xyz.get(p[2])}`; }
-          return l;
-        }).join('\n');
-        if (c) ch.push(`${c} righe ATOM trasformate in VRTX`);
-      }
+      if (n.endsWith('.ts') && all.some(i => i.fix.tshdr === n)) { const f = headerFixer(); t = t.split('\n').map(f.line).filter(l => l !== null).join('\n'); if (f.n()) ch.push(`intestazioni GOCAD sistemate (${f.n()})`); }
+      if (n.endsWith('.ts') && all.some(i => i.fix.tsatom === n)) { const f = atomFixer(); t = t.split('\n').map(f.line).join('\n'); if (f.n()) ch.push(`${f.n()} righe ATOM trasformate in VRTX`); }
       if (n === 'descriptor.json') { const js = all.filter(i => i.fix.json); if (js.length) { try { const j = JSON.parse(t.replace(/^\ufeff/, '')); js.forEach(i => { j[i.fix.json[0]] = i.fix.json[1]; ch.push(`${i.fix.json[0]} = ${JSON.stringify(i.fix.json[1])}`); }); t = JSON.stringify(j, null, 2) + '\n'; } catch (e) { } } }
       if (ch.length) { out[n] = enc.encode(t); log.push(`${n}: ${ch.join(', ')}.`); }
     }
@@ -746,10 +869,10 @@
 
   function templates() {
     const o = {}; for (const [n, s] of Object.entries(CSV)) o[n] = s.cols.join(',') + '\n';
-    o['descriptor.json'] = JSON.stringify({ code: 'XXXX', name: '', description: {}, author: '', source: '', doi: '', license: '', 'creation datetime': '2025-01-01T00:00:00', 'publication datetime': '2025-01-01T00:00:00', meta_url: null }, null, 2) + '\n';
+    o['descriptor.json'] = JSON.stringify({ code: 'XXXX', name: '', description: {}, author: '', source: '', doi: '', license: '', creation_datetime: '2025-01-01T00:00:00Z', publication_datetime: '2025-01-01T00:00:00Z', meta_url: null }, null, 2) + '\n';
     return o;
   }
 
-  const API = { validate, fix, report, templates, parseTS, parseCSV, decode, base, lev, REQUIRED, OPTIONAL, CSV, CODES, BOOL, IDS, DESCRIPTOR };
+  const API = { BIG: 32e6, validate, fix, report, templates, parseTS, parseCSV, decode, base, lev, REQUIRED, OPTIONAL, CSV, CODES, BOOL, IDS, DESCRIPTOR };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.GeoCheck = API;
 })(typeof self !== 'undefined' ? self : this);
