@@ -91,7 +91,7 @@ async function run(input, name, opt = {}) {
   prog.set(Math.max(prog.now, 80), 'Verifica delle regole…'); await frame();
   try {
     const R = G.validate(input, D), F = G.fix(input, R);
-    state = { input, name, R, F, date: new Date(), demo: !!opt.demo, applied: opt.keep && state ? state.applied : [] };
+    state = { input, name, R, F, date: new Date(), demo: !!opt.demo, applied: opt.keep && state ? state.applied : [], touched: !!opt.keep, fixed: !!opt.fixed };
     $('#demoNote').hidden = !opt.demo;
     filter = R.stats.err ? 'err' : 'all';
     render();
@@ -116,11 +116,11 @@ async function pick(files, opt = {}) {
     if (opt.as && input.length === 1) input[0].path = opt.as;
     const nuovi = new Set(input.map(f => G.base(f.path)));
     input = state.input.filter(f => !nuovi.has(G.base(f.path))).concat(input); name = state.name;
-    if (opt.as && input.length) toast(`Aggiunto ${opt.as}: verifica ripetuta`);
+    toast(opt.as ? `Aggiunto ${opt.as}: verifica ripetuta` : `${nuovi.size === 1 ? [...nuovi][0] + ' aggiornato' : nuovi.size + ' file aggiornati'}: verifica ripetuta`);
   }
   run(input, name, { keep: !!opt.add });
 }
-const redo = input => { prog.show($('#pkgProg')); run(input, state.name, { keep: true, demo: state.demo }); };
+const redo = (input, fixed) => { prog.show($('#pkgProg')); return run(input, state.name, { keep: true, demo: state.demo, fixed }); };
 $('#inZip').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
 $('#inDir').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
 const DEMO = 'Esempio con errori voluti';
@@ -193,7 +193,8 @@ function render() {
   $('#vhead').innerHTML = `<p class="mute">${esc(name)} · ${state.input.length} file letti</p><h2>${esc(V[0])}</h2><p>${esc(V[1])}</p>`;
   const C = [['err', 'Errori', st.err, 'var(--err)', 'var(--errb)'], ['warn', 'Avvisi', st.warn, 'var(--warn)', 'var(--warnb)'], ['ok', 'Superate', st.ok, 'var(--ok)', 'var(--okb)']];
   $('#counts').innerHTML = C.map(c => `<button type="button" data-f="${c[0]}" aria-pressed="${filter === c[0]}" style="--c:${c[3]};--b:${c[4]}"><b>${c[2]}</b>${c[1]}</button>`).join('');
-  $('#plan').innerHTML = planHTML(F, manualItems, warnLeft, nBlock);
+  const dl = dlState(F, manualItems.length, R.verdict !== 'err' && !nBlock);
+  $('#plan').innerHTML = planHTML(F, manualItems, warnLeft, nBlock, dl);
   // passi: carica → correggi → scarica
   const manual = manualItems.length;
   const s2 = R.verdict === 'err' || nBlock ? (F.log.length ? `${nFix} correzioni automatiche${manual ? `, ${manual} da fare a mano` : ''}` : `${manual} ${manual === 1 ? 'correzione' : 'correzioni'} da fare a mano`) : 'Niente da correggere';
@@ -201,8 +202,8 @@ function render() {
   $('#stepper').innerHTML = [
     ['done', 'Carica', `${state.input.length} file letti`],
     [ready ? 'done' : 'now', 'Correggi', s2],
-    [ready ? 'now' : 'todo', 'Scarica', ready ? 'Il pacchetto si può caricare in Geo-IT3D' : 'Dopo le correzioni']
-  ].map((s, k) => `<li class="${s[0]}"><b>${k + 1}</b><span><strong>${s[1]}</strong>${esc(s[2])}</span></li>`).join('');
+    [ready ? 'now' : 'todo', 'Scarica', ready ? 'Il pacchetto si può caricare in Geo-IT3D' : dl.on ? 'ZIP corretto disponibile, ma non ancora da consegnare' : 'Dopo le correzioni']
+  ].map((s, k) => `<li class="${s[0]}"><b>${k + 1}</b><span><strong>${k === 2 && dl.on ? '<button class="lnk" type="button" data-dlfix>Scarica lo ZIP</button>' : s[1]}</strong>${esc(s[2])}</span></li>`).join('');
   // matrice
   const cols = Object.keys(SEC_SHORT);
   $('#matrix').innerHTML = `<table><thead><tr><th>File</th>${cols.map(c => `<th>${SEC_SHORT[c]}</th>`).join('')}</tr></thead><tbody>${G.REQUIRED.map(f => `<tr><td>${esc(f)}</td>${cols.map(c => { const v = R.files[f] && R.files[f][c]; return `<td>${v ? `<a href="#s-${c}" data-open="${c}" aria-label="${SEC_SHORT[c]}: ${v === 'ok' ? 'superata' : v === 'warn' ? 'avvisi' : 'errori'}"><span class="dot ${v}">${ICON[v]}</span></a>` : '<span class="dot na">·</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
@@ -210,21 +211,48 @@ function render() {
   renderSecs();
 }
 
-// "Cosa fare adesso": cosa è già stato corretto, cosa si corregge da solo, cosa va fatto a mano e perché ricaricare
-function planHTML(F, manualItems, warnLeft, nBlock) {
-  const ap = state.applied, out = [], short = s => s.length > 170 ? s.slice(0, 165).replace(/\s\S*$/, '') + '…' : s;
+// lo ZIP corretto si scarica solo dopo aver applicato le correzioni automatiche (o altre modifiche fatte qui)
+function dlState(F, manual, ready) {
+  if (F.log.length && !state.fixed) return { on: false, tip: 'Prima applica le correzioni automatiche: il pulsante si attiva subito dopo.' };
+  if (ready) return { on: true, tip: 'Scarica gli 11 file nella radice di uno ZIP, pronti per Geo-IT3D.' };
+  if (!state.touched) return { on: false, tip: 'Qui non è stato modificato niente: lo ZIP sarebbe uguale ai tuoi file.' };
+  return { on: true, tip: `Scarica il pacchetto con le modifiche fatte finora. ${manual === 1 ? 'Resta 1 problema' : `Restano ${manual} problemi`} da correggere a mano.` };
+}
+// "Cosa fare adesso": correzioni automatiche, ZIP corretto, correzioni a mano e nuovo controllo
+function planHTML(F, manualItems, warnLeft, nBlock, dl) {
+  const ap = state.applied.filter(l => !F.log.includes(l)), out = [], short = s => s.length > 170 ? s.slice(0, 165).replace(/\s\S*$/, '') + '…' : s;
   const list = (a, n = 6) => `<ul>${a.slice(0, n).join('')}</ul>${a.length > n ? `<p>e altre ${a.length - n}.</p>` : ''}`;
-  if (ap.length) out.push(`<section style="--c:var(--ok)"><h4><b>${ap.length}</b>Già corretto in automatico</h4><p>Queste correzioni sono state applicate ai file caricati qui, non ai tuoi file originali: per non perderle scarica lo ZIP corretto.</p><details><summary>Mostra le correzioni</summary>${list(ap.map(l => `<li>${esc(l)}</li>`), 99)}</details></section>`);
-  if (F.log.length) out.push(`<section style="--c:var(--accent)"><h4>Si corregge in automatico</h4><p>Correzioni sicure, che non cambiano il significato dei dati: formato dei file, codici scritti in modo diverso dalla codelist, unità di misura, intestazioni GOCAD. Lo strumento le applica e ripete la verifica.</p>${list(F.log.map(l => `<li>${esc(l)}</li>`))}<button class="btn main" type="button" id="applyFix">Applica le correzioni e ricontrolla</button></section>`);
+  const ready = !manualItems.length && !F.log.length;
+  if (F.log.length) out.push(`<section style="--c:var(--accent)"><h4>Si corregge in automatico</h4><p>Correzioni sicure, che non cambiano il significato dei dati: formato dei file, codici scritti in modo diverso dalla codelist, unità di misura, intestazioni GOCAD.</p>${list(F.log.map(l => `<li>${esc(l)}</li>`))}<button class="btn main" type="button" id="applyFix" data-tip="Corregge la copia caricata qui e ripete la verifica. I tuoi file originali non cambiano.">Applica le correzioni e ricontrolla</button></section>`);
+  if (ap.length) out.push(`<section style="--c:var(--ok)"><h4><b>${ap.length}</b>Già corretto in automatico</h4><details><summary>Mostra le correzioni</summary>${list(ap.map(l => `<li>${esc(l)}</li>`), 99)}</details></section>`);
+  out.push(`<section style="--c:var(${dl.on ? '--ok' : '--line'})"><h4>${ready ? (nBlock ? 'Quasi pronto' : 'Pronto per la consegna') : 'Scarica lo ZIP corretto'}</h4><p>${ready ? `Nessun errore da correggere. ${warnLeft ? `${warnLeft === 1 ? 'Resta 1 avviso: non impedisce' : `Restano ${warnLeft} avvisi: non impediscono`} la consegna, ma ${warnLeft === 1 ? 'leggilo' : 'leggili'}. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button>` : ''} Lo ZIP ha gli 11 file nella radice, come li vuole Geo-IT3D.`
+    : dl.on ? `Le modifiche fatte qui non toccano i tuoi file originali: scarica lo ZIP per non perderle. ${manualItems.length === 1 ? 'Resta 1 problema' : `Restano ${manualItems.length} problemi`} da correggere a mano, quindi non è ancora da consegnare.` : esc(dl.tip)}</p><button class="btn${dl.on ? ' main' : ''}" type="button" id="dlFix" data-tip="${esc(dl.tip)}" ${dl.on ? '' : 'aria-disabled="true"'}>${ready ? 'Scarica lo ZIP pronto per Geo-IT3D' : 'Scarica lo ZIP corretto'}</button></section>`);
   if (manualItems.length) {
     const picker = manualItems.some(i => i.bad);
-    out.push(`<section style="--c:var(--err)"><h4><b>${manualItems.length}</b>Da correggere a mano</h4><p>Richiedono una tua decisione: un codice da scegliere, un oggetto da aggiungere o rinominare, un valore che solo tu conosci. Correggili nei tuoi file o nel software di modellazione.${picker ? ' Per i codici non validi puoi scegliere quello giusto anche qui, nella sezione Codici.' : ''}</p>${list(manualItems.map(i => `<li>${i.file ? `<b>${esc(i.file)}</b>: ` : ''}${esc(short(i.msg))}</li>`), 5)}<button class="lnk" type="button" data-goto="err">Vedi tutti, con il dettaglio di ciascuno</button></section>`);
-    out.push(`<section style="--c:var(--warn)"><h4>Poi ricarica il pacchetto</h4><p>${F.log.length || ap.length ? 'Scarica lo ZIP con le correzioni automatiche, correggi a mano quei file e ricaricalo qui.' : 'Dopo le correzioni ricarica il pacchetto qui.'} La verifica riparte da capo perché una correzione può farne emergere altre: per esempio un ID corretto collega attributi che prima non si potevano controllare.</p>${F.log.length || ap.length ? '<button class="btn" type="button" id="dlFix">Scarica lo ZIP con le correzioni automatiche</button>' : ''}<label class="btn" for="inZip">Ricarica il pacchetto corretto</label></section>`);
-  } else if (!F.log.length) {
-    out.push(`<section style="--c:var(--ok)"><h4>${nBlock ? 'Quasi pronto' : 'Pronto per la consegna'}</h4><p>Nessun errore da correggere. ${warnLeft ? `Restano ${warnLeft} ${warnLeft === 1 ? 'avviso' : 'avvisi'}: non impediscono la consegna, ma leggili.` : ''} Lo ZIP ha gli 11 file nella radice, come li vuole Geo-IT3D.</p><button class="btn main" type="button" id="dlFix">Scarica lo ZIP pronto per Geo-IT3D</button></section>`);
+    out.push(`<section style="--c:var(--err)"><h4><b>${manualItems.length}</b>Da correggere a mano</h4><p>Richiedono una tua decisione: un codice da scegliere, un oggetto da aggiungere o rinominare, un valore che solo tu conosci.${picker ? ' Per i codici non validi puoi scegliere quello giusto anche qui, nella sezione Codici.' : ''}</p>${list(manualItems.map(i => `<li>${i.file ? `<b>${esc(i.file)}</b>: ` : ''}${esc(short(i.msg))}</li>`), 5)}<button class="lnk" type="button" data-goto="err">Vedi tutti, con il dettaglio di ciascuno</button>
+      <p style="margin-top:10px">${dl.on ? 'Parti dai file dello ZIP corretto, che contengono già le correzioni automatiche. ' : ''}Quando hai finito aggiungi qui solo i file che hai cambiato: la verifica si ripete da sola.</p><button class="btn" type="button" id="reUp" data-tip="Ripete la verifica con i file che hai corretto a mano. I file singoli sostituiscono quelli con lo stesso nome; uno ZIP sostituisce tutto il pacchetto.">Aggiungi i file modificati a mano</button></section>`);
   }
-  if (warnLeft && (manualItems.length || F.log.length)) out.push(`<p class="mute" style="font-size:14px;margin:0">${warnLeft} ${warnLeft === 1 ? 'avviso' : 'avvisi'} da leggere: non impediscono la consegna. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button></p>`);
+  if (warnLeft && !ready) out.push(`<p class="mute" style="font-size:14px;margin:0">${warnLeft} ${warnLeft === 1 ? 'avviso da leggere: non impedisce' : 'avvisi da leggere: non impediscono'} la consegna. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button></p>`);
   return out.join('');
+}
+// spiegazione dei pulsanti al passaggio del mouse o con il fuoco da tastiera (attributo data-tip)
+{
+  const t = document.createElement('div'); t.id = 'btip'; t.setAttribute('role', 'tooltip'); t.hidden = true; document.body.appendChild(t);
+  let cur = null;
+  const hide = () => { if (cur) cur.removeAttribute('aria-describedby'); cur = null; t.hidden = true; };
+  const show = b => {
+    if (b === cur) return; hide(); cur = b; t.textContent = b.dataset.tip; t.hidden = false; b.setAttribute('aria-describedby', 'btip');
+    const r = b.getBoundingClientRect(), h = t.offsetHeight, w = t.offsetWidth;
+    // a sinistra del pulsante se c'è posto, altrimenti sopra o sotto
+    const lato = r.left - w - 24 > 8;
+    t.style.left = (lato ? r.left - w - 24 : Math.max(8, Math.min(innerWidth - w - 8, r.left))) + 'px';
+    t.style.top = (lato ? r.top + (r.height - h) / 2 : r.top - h - 8 > 80 ? r.top - h - 8 : r.bottom + 8) + 'px';
+  };
+  document.addEventListener('mouseover', e => { const b = e.target.closest && e.target.closest('[data-tip]'); if (b) show(b); else hide(); });
+  document.addEventListener('focusin', e => { const b = e.target.closest('[data-tip]'); if (b && b.matches(':focus-visible')) show(b); else hide(); });
+  document.addEventListener('focusout', hide); document.addEventListener('click', hide);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+  addEventListener('scroll', hide, { passive: true });
 }
 
 /* ---------- file del pacchetto: mancanti, nomi simili, aggiunte ---------- */
@@ -273,14 +301,16 @@ $('#pkgWrap').addEventListener('click', e => {
   if (!state) return;
   const r = e.target.closest('[data-ren]'); if (r) { renameBase(r.dataset.ren, r.dataset.to); return; }
   const d = e.target.closest('[data-del]'); if (d) { const i = Number(d.dataset.del), p = state.input[i].path; toast(`Tolto ${G.base(p)}: verifica ripetuta`); redo(state.input.filter((_, k) => k !== i)); return; }
-  const a = e.target.closest('[data-add]'); if (a) { addAs = a.dataset.add; const inp = $('#inAdd'); inp.multiple = !addAs; inp.accept = addAs ? extOf(addAs) + ',.zip' : '.zip,.csv,.ts,.json'; inp.click(); }
+  const a = e.target.closest('[data-add]'); if (a) { addAs = a.dataset.add; reUp = false; const inp = $('#inAdd'); inp.multiple = !addAs; inp.accept = addAs ? extOf(addAs) + ',.zip' : '.zip,.csv,.ts,.json'; inp.click(); }
 });
 $('#pkgWrap').addEventListener('change', e => {
   if (!state || !e.target.value) return;
   if (e.target.dataset.to) renameBase(e.target.value, e.target.dataset.to);
   else if (e.target.dataset.renI) renameAt(Number(e.target.dataset.renI), e.target.value);
 });
-$('#inAdd').addEventListener('change', e => { pick([...e.target.files], { add: true, as: addAs }); e.target.value = ''; });
+// uno ZIP ricaricato senza un nome di destinazione è un pacchetto nuovo; i file singoli sostituiscono quelli con lo stesso nome
+let reUp = false;
+$('#inAdd').addEventListener('change', e => { const fl = [...e.target.files], nuovo = reUp && fl.some(f => /\.zip$/i.test(f.name)); reUp = false; pick(fl, nuovo ? {} : { add: true, as: addAs }); e.target.value = ''; });
 // una voce dell'elenco: messaggio, etichette e, per i codici non validi, un campo con ricerca per scegliere quello giusto
 function itemHTML(i, showFile = true) {
   const pickers = i.codes && i.bad && D.domains[i.codes] ? `<div class="cpick">${i.bad.slice(0, 6).map(v => `<label><code>${esc(v)}</code> →<input list="dl-${esc(i.codes)}" data-cfile="${esc(i.file)}" data-ccol="${esc(i.codes)}" data-cfrom="${esc(v)}" placeholder="cerca codice o parola" autocomplete="off"></label><button class="btn sm" type="button" data-capply>Applica</button>`).join('')}</div>` : '';
@@ -351,12 +381,16 @@ document.addEventListener('click', e => {
 $('#plan').addEventListener('click', e => {
   if (e.target.closest('#applyFix') && state) {
     const input = Object.entries(state.F.files).map(([n, b]) => ({ path: n, bytes: b }));
-    state.applied = state.applied.concat(state.F.log);
-    toast('Correzioni applicate: verifica ripetuta'); redo(input);
+    state.applied = [...new Set(state.applied.concat(state.F.log))];
+    toast('Correzioni applicate: ora puoi scaricare lo ZIP corretto');
+    // il pulsante si è appena attivato: lo si porta in vista
+    redo(input, true).then(() => { const b = $('#dlFix'); if (b) { b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); b.closest('section').classList.add('flash'); } });
   }
   const g = e.target.closest('[data-goto]'); if (g) { filter = g.dataset.goto; view = 'sec'; render(); $('#filt').scrollIntoView(); }
-  if (e.target.closest('#dlFix')) dlFix();
+  if (e.target.closest('#reUp')) { addAs = ''; reUp = true; const inp = $('#inAdd'); inp.multiple = true; inp.accept = '.zip,.csv,.ts,.json'; inp.click(); }
+  const dl = e.target.closest('#dlFix'); if (dl) { if (dl.getAttribute('aria-disabled') === 'true') toast(dl.dataset.tip); else dlFix(); }
 });
+$('#stepper').addEventListener('click', e => { if (e.target.closest('[data-dlfix]')) dlFix(); });
 $('#dlRep').addEventListener('click', () => state && save(`log_${slug(state.name)}.txt`, G.report(state.R, meta())));
 $('#cpRep').addEventListener('click', () => state && copy(G.report(state.R, meta())));
 async function dlFix() {

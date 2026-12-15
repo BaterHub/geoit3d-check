@@ -340,6 +340,10 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
 .plan li small{color:var(--mute)}
 .plan .btn{width:100%;justify-content:flex-start}
 .plan .lnk{margin:0;padding:0}
+.btn[aria-disabled=true]{opacity:.5;cursor:not-allowed}.btn[aria-disabled=true]:hover{background:var(--bg);border-color:color-mix(in srgb,var(--ink) 18%,transparent)}
+.plan section.flash{animation:flash 1.8s ease-out}@keyframes flash{0%,40%{box-shadow:0 0 0 4px var(--accent-soft),0 0 0 6px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
+#btip{position:fixed;z-index:60;max-width:320px;padding:9px 13px;border-radius:.6rem;background:var(--ink);color:var(--bg);font-size:14px;line-height:1.4;box-shadow:0 .35rem 1.2rem rgba(0,0,0,.3);pointer-events:none}
+.stepper .lnk{margin:0;padding:0;font:inherit;min-height:0}
 .drop .drop-alt{display:block;max-width:440px;color:var(--mute);font-size:13.5px;line-height:1.5}
 .drop .drop-alt .lnk,.demo-note .lnk{margin:0;padding:0;font-size:inherit}
 .demo-note .lnk{align-self:center}
@@ -430,8 +434,8 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
         <h3>Cosa fare adesso</h3>
         <div class="plan" id="plan"></div>
         <div class="more">
-          <button class="btn" type="button" id="dlRep">Scarica il log (.txt)</button>
-          <button class="btn" type="button" id="cpRep">Copia il log</button>
+          <button class="btn" type="button" id="dlRep" data-tip="Un file di testo con l'esito di tutti i controlli, da conservare o condividere. Non contiene i file del modello.">Scarica il log (.txt)</button>
+          <button class="btn" type="button" id="cpRep" data-tip="Copia lo stesso testo negli appunti, per incollarlo in una e-mail o in un documento.">Copia il log</button>
         </div>
       </div>
     </div>

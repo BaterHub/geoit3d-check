@@ -75,7 +75,7 @@
         ['#askDemo', 'Vuoi vedere un esempio?', 'Se non hai ancora un pacchetto, fai verificare un modello di test con errori voluti: vedi subito come funzionano verifica, correzioni e anteprima 3D.'],
         ['#demoNote', 'Stai guardando l\'esempio', 'È un modello di test con errori voluti. Quando vuoi, carichi il tuo modello da qui.'],
         ['#vhead', 'L\'esito', 'Il pacchetto è conforme quando non ha errori; gli avvisi sono ammessi. Se Geo-IT3D non riuscirebbe a caricarlo, l\'esito lo dice anche quando il pacchetto è conforme alle regole del validatore.'],
-        ['#plan', 'Cosa fare adesso', 'Qui trovi cosa si corregge da solo, cosa va corretto a mano e perché, e quando ricaricare il pacchetto. Le correzioni automatiche si applicano con un clic.'],
+        ['#plan', 'Cosa fare adesso', 'Qui applichi le correzioni automatiche con un clic, scarichi lo ZIP corretto e vedi cosa va corretto a mano. Passa sopra un pulsante per sapere cosa fa.'],
         ['#filt', 'I problemi, uno per uno', 'Filtra per gravità e scegli se vederli per sezione o per oggetto. Ogni sezione rimanda al paragrafo delle linee guida.'],
         ['#stage', 'L\'anteprima 3D', 'Clic sinistro: informazioni e problemi della geometria. Sinistro tenuto premuto: sposti il modello. Destro tenuto premuto: lo ruoti. Rotella: zoom.'],
         ['#guida', 'Come si costruisce un modello', 'Se è il tuo primo modello, parti da qui: otto passi, dal modello concettuale alla consegna, con i rimandi al Quaderno 15, alle linee guida e al Glossario CARG.'],
@@ -88,7 +88,7 @@
       steps: [
         ['#stepper', 'A che punto sei', 'Tre passi: carica, correggi, scarica. Qui vedi quante correzioni sono automatiche e quante richiedono una tua decisione.'],
         ['#vhead', 'L\'esito del tuo modello', 'Il pacchetto è conforme quando non ha errori; gli avvisi sono ammessi.'],
-        ['#plan', 'Cosa fare adesso', 'Prima applica le correzioni automatiche. Poi correggi a mano ciò che richiede una tua decisione, partendo dallo ZIP corretto scaricato qui, e ricarica il pacchetto: la verifica riparte da capo.'],
+        ['#plan', 'Cosa fare adesso', 'Prima applica le correzioni automatiche: si attiva lo ZIP corretto da scaricare. Poi correggi a mano ciò che richiede una tua decisione e aggiungi qui solo i file che hai cambiato.'],
         ['#filt', 'Il dettaglio', 'Ogni voce dice dove è il problema e come correggerlo. Per un codice non valido puoi scegliere quello giusto da una lista. Le voci «verifica aggiuntiva» sono controlli che il validatore ufficiale non fa.'],
         ['.cm', 'Colori e linee guida', 'Confronta i colori del pacchetto con quelli attesi dalle linee guida (età, litologia, tipo di faglia) o evidenzia in magenta le geometrie con il colore sbagliato.'],
         ['#dlRep', 'Il log', 'Il log riassume la verifica in un file di testo, da allegare alla consegna o da condividere.']
