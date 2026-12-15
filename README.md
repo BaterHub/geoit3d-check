@@ -14,7 +14,7 @@ Tutto gira in locale nel browser: i file non vengono caricati su nessun server.
 | `index.html` | Pagina e stili |
 | `app.js` | Interfaccia: caricamento file/cartelle/zip, risultati, download, vista 3D, modelli, codici |
 | `engine.js` | Motore `GeoCheck`: `validate`, `fix`, `report`, `templates`, parser CSV e GOCAD |
-| `example.js` | Pacchetto di esempio `DEMO` con 6 errori voluti |
+| `example.js` | Pacchetto di esempio `DEMO` con errori voluti, scelti fra i più comuni |
 | `data/domains.js` | Codelist (da `code_domain.csv`), etichette e colori (`window.GEO_DOMAINS`) |
 | `vendor/` | three.js 0.147 + OrbitControls, JSZip 3.10.1 (licenza MIT) |
 | `tools/build_domains.py` | Rigenera `data/domains.js` |

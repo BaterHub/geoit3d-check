@@ -56,6 +56,7 @@ header.top nav a[aria-current]::before{content:"";position:absolute;left:.95rem;
 .hero ul{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px}
 .hero li{display:flex;gap:10px;align-items:baseline}
 .hero li::before{content:"";flex:none;width:.5rem;height:.5rem;border-radius:50%;background:var(--accent);transform:translateY(-2px)}
+.hero .hero-guida{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:20px 0 0;font-size:15px}.hero-guida span{flex:1 1 220px}
 .drop{background:var(--panel);color:var(--ink);border:2px dashed color-mix(in srgb,var(--accent) 55%,var(--line));border-radius:var(--r);padding:22px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;justify-items:center;text-align:center;transition:border-color .2s,background .2s;position:relative}
 .drop.over{border-color:var(--accent);background:var(--accent-soft)}
 .drop svg.blk{width:min(100%,340px);height:auto}
@@ -241,15 +242,6 @@ footer .logos a:last-child img{height:60%}
 .pick td small{display:block;color:var(--mute);font-size:12.5px;line-height:1.3}
 .pick td:first-child{color:var(--mute);padding-right:12px;white-space:nowrap;font-size:13px}
 .pick td:last-child{overflow-wrap:anywhere}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:16px}
-.card{border:1px solid var(--line);border-radius:var(--r);background:var(--bg);display:flex;flex-direction:column;overflow:hidden;transition:box-shadow .2s,border-color .2s}
-.card:hover{box-shadow:var(--shadow);border-color:color-mix(in srgb,var(--c) 60%,var(--line))}
-.card .thumb{height:6px;background:var(--c)}
-.card .in{padding:16px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
-.card p{margin:0;color:var(--mute);font-size:15px}
-.card .cols{display:flex;flex-wrap:wrap;gap:4px}
-.card .cols code{font-size:12.5px}
-.card .act{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px;padding-top:6px}
 .lookup{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:10px;margin:14px 0}
 .lookup select,.lookup input{font:inherit;font-size:16px;padding:10px 16px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);background:var(--bg);color:var(--ink);border-radius:var(--pill);min-height:46px;width:100%}
 .lookup select:focus-visible,.lookup input:focus-visible{outline:0;border-color:var(--accent);box-shadow:0 0 0 .2rem var(--accent-soft)}
@@ -349,6 +341,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
 .plan ul{margin:0 0 8px;padding-left:18px;font-size:14px;display:grid;gap:3px}
 .plan li small{color:var(--mute)}
 .plan .btn{width:100%;justify-content:flex-start}
+.path .pc .lnk{margin:0;padding:0;font-size:inherit}
 .plan .lnk{margin:0;padding:0}
 .btn[aria-disabled=true]{opacity:.5;cursor:not-allowed}.btn[aria-disabled=true]:hover{background:var(--bg);border-color:color-mix(in srgb,var(--ink) 18%,transparent)}
 .plan section.flash{animation:flash 1.8s ease-out}@keyframes flash{0%,40%{box-shadow:0 0 0 4px var(--accent-soft),0 0 0 6px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
@@ -382,7 +375,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
 <header class="top">
   <div class="wrap">
     <a class="brand" href="#verifica"><svg viewBox="0 0 30 26" aria-hidden="true"><path d="M2 9 15 2l13 7-13 7z" fill="#c6d99e"/><path d="M2 9v8l13 7v-8z" fill="#d9b991"/><path d="M28 9v8l-13 7v-8z" fill="#b0d5e5"/><path d="M15 16v8" stroke="#eb6a3a" stroke-width="2"/><path d="M2 9 15 2l13 7v8l-13 7-13-7z" fill="none" stroke="#1b1b1b" stroke-width=".8" stroke-linejoin="round"/></svg><b>Geo-IT3D Model Check</b><small><strong>Modelli geologici 3D</strong>costruisci e verifica i pacchetti</small></a>
-    <nav aria-label="Sezioni"><a href="#verifica">Verifica</a><a href="#guida">Come si costruisce</a><a href="#modelli">Template</a><a href="#codici">Codici</a><a href="#risorse">Risorse</a></nav>
+    <nav aria-label="Sezioni"><a href="#verifica">Verifica</a><a href="#guida">Come si costruisce</a><a href="#codici">Codici</a><a href="#risorse">Risorse</a></nav>
     <button type="button" class="help" id="helpBtn" aria-label="Apri la guida interattiva" title="Guida interattiva">?</button>
     <a class="gi" href="https://geo-it3d.isprambiente.it/map" title="Apri il visualizzatore Geo-IT3D"><img src="img/geoit3d.svg" alt="Geo-IT3D" width="141" height="25"><span>Apri il visualizzatore</span></a>
   </div>
@@ -402,6 +395,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
         <li>anteprima 3D cliccabile del modello</li>
         <li>tutto resta nel tuo browser: nessun file viene inviato</li>
       </ul>
+      <p class="hero-guida"><button class="btn" type="button" id="tourBtn">Segui la guida interattiva</button><span>Ti mostra la pagina passo per passo. La riapri quando vuoi con il <b>?</b> in alto.</span></p>
     </div>
     <div class="drop" id="drop" tabindex="-1">
       <svg class="blk" viewBox="0 0 340 150" aria-hidden="true">
@@ -525,9 +519,10 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
           <li>Il <code>name</code> di ogni oggetto è il suo ID: <code>FLT_xxxx_xxx</code> per le faglie, <code>SRF_xxxx_xxx</code> per le superfici, <code>UNT_xxxx_xxx</code> per le unità.</li>
         </ul>
         <p class="pref">Linee guida Banca Dati 3D, §3.1 e §3.4</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
-      <li data-k="attributi"><details><summary><span class="pn"></span><span class="pt"><b>Compila gli attributi</b><small>i 6 CSV del template</small></span></summary><div class="pc">
+      <li data-k="attributi"><details><summary><span class="pn"></span><span class="pt"><b>Compila gli attributi</b><small>6 tabelle CSV</small></span></summary><div class="pc">
         <ul class="chk">
-          <li>Parti dal <a href="#modelli">template</a>: separatore virgola, UTF-8, fine riga LF, <code>id</code> come prima colonna, nessuna virgoletta.</li>
+          <li>Parti da un modello vuoto, con le intestazioni già pronte e <code>descriptor.json</code> da completare: <button class="lnk" type="button" id="dlTpl">scarica il template (.zip)</button>. Se hai già i tuoi CSV non serve: i nomi delle colonne scritti male si correggono con la verifica.</li>
+          <li>Formato: separatore virgola, UTF-8, fine riga LF, <code>id</code> come prima colonna, nessuna virgoletta.</li>
           <li>Gli <code>id</code> dei CSV devono essere uguali ai <code>name</code> dei file .ts.</li>
           <li>Codici solo dalle codelist: età e litologie sono quelle della Banca Dati CARG e del glossario. Cerca in <a href="#codici">Cerca un codice</a>.</li>
           <li>Colori: per età (Tabella 2 delle linee guida) o per tipo di roccia (<a data-gl="Rocce plutoniche">plutoniche</a>, <a data-gl="Rocce vulcaniche">vulcaniche</a>, <a data-gl="Rocce metamorfiche">metamorfiche</a>); faglie per tipo: rosso le <a data-gl="Faglia diretta">dirette</a>, blu le <a data-gl="Faglia inversa">inverse</a>, verde le <a data-gl="Faglia trascorrente">trascorrenti</a> (Tabella 5).</li>
@@ -536,7 +531,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
         <p class="pref">Linee guida Banca Dati 3D, §3.2 e §3.3, Tabelle 2 e 5</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
       <li data-k="descrittore"><details><summary><span class="pn"></span><span class="pt"><b>Scrivi descriptor.json e il metadato</b><small>chi, cosa, quando, con quale licenza</small></span></summary><div class="pc">
         <ul class="chk">
-          <li><code>descriptor.json</code>: <code>code</code> (es. F280), <code>name</code> (al massimo 15 caratteri), <code>description</code> con <code>it</code> ed <code>en</code>, autore, fonte, DOI, licenza, date ISO 8601, <code>meta_url</code> a null. Lo trovi nel template.</li>
+          <li><code>descriptor.json</code>: <code>code</code> (es. F280), <code>name</code> (al massimo 15 caratteri), <code>description</code> con <code>it</code> ed <code>en</code>, autore, fonte, DOI, licenza, date ISO 8601, <code>meta_url</code> a null. È già nel template del passo precedente.</li>
           <li>Metadato ISO (GeoDCAT-AP esteso): compila il file <code>metadata_Modelli3DCARG_ISO.xlsx</code> per ogni modello.</li>
         </ul>
         <p class="pref">Linee guida Banca Dati 3D, §4.2</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
@@ -560,16 +555,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
   </div>
 </section>
 
-<section class="band alt" id="modelli">
-  <div class="wrap">
-    <h2>Template del modello</h2>
-    <p class="mute">Le intestazioni corrette per ogni file, nell'ordine delle specifiche, e un descriptor.json da completare. Scarica il template vuoto come punto di partenza: i file sono già nella radice dello ZIP.</p>
-    <p><button class="btn main" type="button" id="dlTpl">Scarica il template vuoto di un modello (.zip)</button> <a class="btn" href="#risorse">Risorse utili</a></p>
-    <div class="cards" id="tpl"></div>
-  </div>
-</section>
-
-<section class="band" id="codici">
+<section class="band alt" id="codici">
   <div class="wrap">
     <h2>Cerca un codice</h2>
     <p class="mute">I valori ammessi per ogni campo codificato, con il termine del <a href="https://progetto-carg.isprambiente.it/documentazione/glossario/index.php">Glossario CARG</a> dove esiste e il link al vocabolario. Cerca il codice o una parola, in italiano o in inglese (es. <code>sabbie</code>, <code>normal fault</code>, <code>Pliocene</code>).</p>
@@ -579,7 +565,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
   </div>
 </section>
 
-<section class="band alt" id="risorse">
+<section class="band" id="risorse">
   <div class="wrap">
     <h2>Risorse utili</h2>
     <p class="mute">Documenti, dati e strumenti per costruire, controllare e pubblicare un modello geologico 3D del CARG.</p>

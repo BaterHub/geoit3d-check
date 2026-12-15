@@ -49,6 +49,52 @@
   const list = (arr, n = 5) => arr.slice(0, n).map(x => "'" + x + "'").join(', ') + (arr.length > n ? ' e altri ' + (arr.length - n) : '');
   const rowsTxt = (arr, n = 5) => arr.slice(0, n).join(', ') + (arr.length > n ? ' e altre ' + (arr.length - n) : '');
 
+  // messaggi: un solo caso resta nella frase, più casi diventano un elenco (more)
+  const OBJ_ID = /^(FLT|SRF|UNT)_\d{4}_\d{3}$/, idsOf = rows => [...new Set(rows.map(o => o.id).filter(v => OBJ_ID.test(v || '')))];
+  const PL = (n, one, many) => n === 1 ? one : `${n} ${many}`;
+  const detail = (txt, parts, extra) => parts.length === 1 ? [`${txt}: ${parts[0]}.`, extra || {}] : [`${txt}:`, Object.assign({ more: parts.length > 7 ? parts.slice(0, 6).concat(`e altri ${parts.length - 6}`) : parts }, extra || {})];
+  // valori sbagliati di una colonna, raggruppati: "'45.5' alla riga 2 (FLT_0001_001)", "'degrees' alle righe 2, 3, 4"
+  const values = (rows, c) => {
+    const m = new Map(), cut = v => v.length > 60 ? v.slice(0, 57) + '…' : v;
+    rows.forEach(o => { const v = isNA(o[c]) ? '' : String(o[c]); if (!m.has(v)) m.set(v, []); m.get(v).push(o); });
+    return [...m].map(([v, r]) => `${v === '' ? 'cella vuota' : `'${cut(v)}'`} ${r.length === 1 ? `alla riga ${r[0]._line}${c !== 'id' && OBJ_ID.test(r[0].id || '') ? ` (${r[0].id})` : ''}` : `alle righe ${rowsTxt(r.map(o => o._line), 8)}`}`);
+  };
+  const column = (c, one, many, rows, extra) => detail(`Colonna '${c}': ${PL(rows.length, one, many)}`, values(rows, c), Object.assign({ ids: idsOf(rows) }, extra || {}));
+
+  // intestazione di un CSV: nomi scritti male, colonne facoltative mancanti, colonne vuote senza nome, ordine.
+  // Restituisce cosa si può sistemare da solo; ciò che richiede dati o una scelta resta da fare a mano.
+  function headerPlan(n, rows) {
+    const spec = CSV[n].cols, raw = rows[0] || [], names = raw.map(h => h.trim());
+    const data = rows.slice(1).filter(r => !(r.length === 1 && r[0] === '')), rect = data.every(r => r.length === raw.length);
+    const miss = spec.filter(c => !raw.includes(c)), ext = raw.map((h, k) => [h, k]).filter(([h]) => !spec.includes(h));
+    const to = new Map(), used = new Set(), sure = new Set();
+    for (const [h, k] of ext) { const c = miss.find(m => !used.has(m) && m.toLowerCase() === names[k].toLowerCase()); if (c) { to.set(k, c); used.add(c); sure.add(k); } }
+    for (const [h, k] of ext) {
+      if (to.has(k) || !names[k]) continue;
+      const near = miss.filter(m => !used.has(m)).map(m => [m, lev(names[k].toLowerCase(), m)]).filter(x => x[1] <= Math.min(2, Math.floor(x[0].length / 4))).sort((a, b) => a[1] - b[1]);
+      if (near.length && (near.length === 1 || near[0][1] < near[1][1])) { to.set(k, near[0][0]); used.add(near[0][0]); }
+    }
+    const drop = rect ? ext.filter(([, k]) => !names[k] && data.every(r => !r[k].trim())).map(x => x[1]) : [];
+    const keep = ext.filter(([, k]) => !to.has(k) && !drop.includes(k)), left = miss.filter(c => !used.has(c));
+    // si aggiungono vuote solo le colonne in cui una cella vuota è ammessa; con una colonna in più, potrebbe essere quella con un altro nome
+    const need = c => /^(id|code_model$|name_(fault|surface|unit)$)/.test(c) || (BOOL[n] || []).includes(c) || ['type_fault', 'color_fault', 'color_surface', 'type_unit'].includes(c);
+    const dup = raw.find((h, k) => spec.includes(h) && raw.indexOf(h) !== k);
+    const blank = rect && !keep.length && !dup ? left.filter(c => !need(c)) : [], hand = left.filter(c => !blank.includes(c));
+    const full = rect && !keep.length && !hand.length && !dup;
+    return { raw, miss, ext: ext.map(([h, k]) => ({ h, to: to.get(k), drop: drop.includes(k) })), blank, hand, keep, dup, rect, full, guess: [...to.keys()].some(k => !sure.has(k)), data: { to: [...to], drop, blank, full }, has: c => used.has(c) || blank.includes(c) };
+  }
+  const uomOf = c => !/_uom$/.test(c) ? '' : /^(mean|rake|pitch)/.test(c) ? 'deg' : 'mm';
+  function applyHeader(n, rows, d) {
+    const did = [], H = rows[0].slice(), q = c => `'${c}'`;
+    d.to.forEach(([k, c]) => { did.push(`${q(H[k].trim() === c ? H[k] : H[k].trim())} → ${q(c)}`); H[k] = c; });
+    if (!d.full && !d.blank.length && !d.drop.length) return [[H].concat(rows.slice(1)), did];
+    const idx = H.map((c, k) => k).filter(k => !d.drop.includes(k)), all = idx.map(k => [H[k], k]).concat(d.blank.map(c => [c, -1]));
+    if (d.full) { const a = all.map(x => x[0]).join(); all.sort((x, y) => CSV[n].cols.indexOf(x[0]) - CSV[n].cols.indexOf(y[0])); if (!d.blank.length && a !== all.map(x => x[0]).join()) did.push('colonne nell\'ordine delle linee guida, ognuna con i suoi dati (controlla che i valori corrispondano ai nomi)'); }
+    if (d.drop.length) did.push(d.drop.length === 1 ? 'tolta una colonna vuota senza nome' : `tolte ${d.drop.length} colonne vuote senza nome`);
+    if (d.blank.length) did.push(`${d.blank.length === 1 ? 'aggiunta la colonna' : 'aggiunte le colonne'} ${d.blank.map(q).join(', ')}${d.blank.every(uomOf) ? '' : ', da compilare se hai i dati'}`);
+    return [[all.map(x => x[0])].concat(rows.slice(1).map(r => r.length === 1 && r[0] === '' ? r : all.map(([c, k]) => k < 0 ? uomOf(c) : r[k]))), did];
+  }
+
   function decode(bytes) {
     const bom = bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF;
     try { return { text: new TextDecoder('utf-8', { fatal: true }).decode(bom ? bytes.subarray(3) : bytes), utf8: true, bom }; }
@@ -143,7 +189,7 @@
     [/\btype_event_process\b/, 'Tabella 8 (Event process)', 37],
     [/\btype_event_environment\b/, 'Tabella 9 (Event environment)', 38]
   ];
-  function guideRef(sec, file, msg) {
+  function guideRef(sec, file, msg, how) {
     const p = [], m = msg || '';
     if (sec === 'file') p.push('§4.1, Tabella 13, pag. 44', '§4.3, pag. 47');
     else if (sec === 'codifica') p.push('§4.1, Tabella 13 (ASCII UTF-8, fine riga LF), pag. 44');
@@ -157,7 +203,7 @@
       for (const k of Object.keys(F)) { const r = new RegExp(`(^|[^a-z_])${k}(?![a-z_])`).exec(m); if (r && (r.index < at || (r.index === at && k.length > best.length))) { best = k; at = r.index; } }
       p.push(best ? `${LG_CSV[file][0]}, ${file}, campo ${best}, pag. ${F[best]}` : `${LG_CSV[file][0]}, ${file}, pag. ${LG_CSV[file][1]}`);
     }
-    if (['codici', 'carg', 'geoit3d'].includes(sec)) { const t = LG_TAB.find(x => x[0].test(m)); if (t) p.push(`${t[1]}, pag. ${t[2]}`); }
+    if (['codici', 'carg', 'geoit3d'].includes(sec)) { const t = LG_TAB.find(x => x[0].test(m)) || (sec === 'carg' && LG_TAB.find(x => x[0].test(how || ''))); if (t) p.push(`${t[1]}, pag. ${t[2]}`); }
     return p.length ? p.join(' · ') : null;
   }
 
@@ -173,12 +219,14 @@
     /* 1. file */
     const s1 = sec('file', 'File obbligatori', 'Gli 11 file richiesti, con i nomi esatti, nella stessa cartella.');
     const others = Object.keys(byName).filter(n => !REQUIRED.includes(n) && !OPTIONAL[n]);
+    const renamed = {};
     for (const r of REQUIRED) {
       if (byName[r]) { add(s1, 'ok', r, 'Presente'); continue; }
       const sim = others.filter(o => o.toLowerCase() === r.toLowerCase() || lev(o, r) <= 3).slice(0, 3);
       add(s1, 'err', r, 'File mancante' + (sim.length ? `. Forse è ${list(sim)}? Rinominalo esattamente "${r}".` : ''), { fix: sim.length === 1 ? { rename: [sim[0], r] } : null });
+      if (sim.length === 1 && !renamed[sim[0]]) renamed[sim[0]] = r;
     }
-    others.forEach(o => add(s1, 'warn', null, `File non previsto: '${o}'. Non serve al visualizzatore: puoi toglierlo dal pacchetto.`));
+    others.forEach(o => renamed[o] ? add(s1, 'warn', null, `File non previsto: '${o}'. Sembra ${renamed[o]} con il nome sbagliato.`, { fix: { rename: [o, renamed[o]] } }) : add(s1, 'warn', null, `File non previsto: '${o}'. Non serve al visualizzatore: puoi toglierlo dal pacchetto.`));
     Object.keys(OPTIONAL).filter(n => byName[n]).forEach(n => add(s1, 'ok', n, 'File facoltativo riconosciuto: punti di misura dei parametri delle unità (linee guida §3.3).'));
     extra.filter(e => e.dup).forEach(e => add(s1, 'warn', e.name, `Ci sono due file chiamati '${e.name}' in cartelle diverse: viene usato il primo.`));
 
@@ -189,12 +237,12 @@
     const s2 = sec('codifica', 'Codifica e fine riga', 'File in UTF-8 con terminazioni di riga LF (stile Unix).');
     for (const n of REQUIRED.filter(n => n.endsWith('.csv') && txt[n])) {
       const t = txt[n], crlf = /\r\n/.test(t.text); let ok = true;
-      if (!t.utf8) { ok = false; add(s2, 'err', n, 'Non è UTF-8 (sembra Windows-1252 o Latin-1). Salvalo come "CSV UTF-8".', { fix: { recode: n } }); }
-      if (t.bom) { ok = false; add(s2, 'err', n, 'UTF-8 con BOM: la prima colonna verrebbe letta come "\\ufeffid". Salvalo senza BOM.', { fix: { bom: n } }); }
-      if (crlf) { ok = false; add(s2, 'err', n, 'Terminazioni di riga CRLF (Windows): servono LF.', { fix: { crlf: n } }); }
+      if (!t.utf8) { ok = false; add(s2, 'err', n, 'Il file non è salvato in UTF-8: le lettere accentate verrebbero lette male.', { fix: { recode: n } }); }
+      if (t.bom) { ok = false; add(s2, 'err', n, "All'inizio del file c'è un carattere invisibile (BOM), che Excel aggiunge salvando: il nome della prima colonna, 'id', non verrebbe riconosciuto.", { fix: { bom: n } }); }
+      if (crlf) { ok = false; add(s2, 'err', n, 'Le righe finiscono alla maniera di Windows (CRLF), mentre le linee guida chiedono quella di Unix (LF).', { fix: { crlf: n } }); }
       if (ok) add(s2, 'ok', n, 'UTF-8, LF');
     }
-    for (const n of REQUIRED.filter(n => !n.endsWith('.csv') && txt[n])) { const t = txt[n]; if (!t.utf8 || t.bom) add(s2, 'warn', n, (t.utf8 ? 'UTF-8 con BOM' : 'Non è UTF-8') + '. Il notebook controlla solo i CSV, ma conviene salvarlo in UTF-8 senza BOM.', { extra: true }); }
+    for (const n of REQUIRED.filter(n => !n.endsWith('.csv') && txt[n])) { const t = txt[n]; if (!t.utf8 || t.bom) add(s2, 'warn', n, t.utf8 ? "All'inizio del file c'è un carattere invisibile (BOM)." : 'Il file non è salvato in UTF-8.', { extra: true, how: 'Il notebook controlla solo i CSV, ma conviene salvare anche questo in UTF-8 senza BOM, con un editor di testo.' }); }
 
     /* 3. struttura CSV */
     const s3 = sec('struttura', 'Struttura dei CSV', 'Separatore virgola, colonne previste, stesso numero di campi in ogni riga, lunghezza massima di codici e nomi.');
@@ -203,22 +251,35 @@
       if (!txt[n]) continue;
       const text = txt[n].text.replace(/^﻿/, ''), first = text.split('\n').slice(0, 3).join('\n');
       let sep = ',';
-      if (!first.includes(',')) { if (first.includes(';')) { sep = ';'; add(s3, 'err', n, "Separatore errato: trovato ';' invece di ','.", { fix: { sep: [n, ';'] } }); } else if (first.includes('\t')) { sep = '\t'; add(s3, 'err', n, "Separatore errato: trovato tabulazione invece di ','.", { fix: { sep: [n, '\t'] } }); } else add(s3, 'err', n, 'Separatore non riconosciuto o mancante.'); }
+      if (!first.includes(',')) { if (first.includes(';')) { sep = ';'; add(s3, 'err', n, "Le colonne sono separate da punto e virgola invece che da virgola (succede salvando da Excel in italiano).", { fix: { sep: [n, ';'] } }); } else if (first.includes('\t')) { sep = '\t'; add(s3, 'err', n, "Le colonne sono separate da tabulazioni invece che da virgole.", { fix: { sep: [n, '\t'] } }); } else add(s3, 'err', n, 'Le colonne non sono separate da virgole.', { how: "I valori di ogni riga vanno separati da una virgola, per esempio 'FLT_0001_001,DEMO,Faglia del Monte'. Esporta di nuovo la tabella come CSV." }); }
       const p = parseCSV(text, ','), hdr = (p.rows[0] || []).map(h => h);
       const pv = sep === ',' ? p : parseCSV(text, sep), H = (pv.rows[0] || []).map(h => h.trim());
       const data = pv.rows.slice(1).map((r, i) => ({ r, line: pv.lines[i + 1] || i + 2 })).filter(o => !(o.r.length === 1 && o.r[0] === ''));
       const obj = data.map(o => { const m = { _line: o.line }; H.forEach((h, k) => m[h] = o.r[k] === undefined ? undefined : o.r[k]); return m; });
-      T[n] = { H, rows: obj, raw: hdr };
+      T[n] = { H, rows: obj, raw: hdr, sep };
       const miss = spec.cols.filter(c => !hdr.includes(c)), ext = hdr.filter(c => !spec.cols.includes(c));
-      if (miss.length) add(s3, 'err', n, 'Campi mancanti: ' + miss.join(', ') + (ext.length ? '' : '.'));
-      if (ext.length) add(s3, 'err', n, 'Campi non attesi: ' + ext.map(e => JSON.stringify(e)).join(', ') + (ext.some(e => e !== e.trim()) ? '. Attenzione agli spazi nei nomi delle colonne.' : '.'));
-      if (!miss.length && !ext.length && hdr.join() !== spec.cols.join()) add(s3, 'warn', n, "Le colonne ci sono tutte ma in un ordine diverso da quello delle specifiche. Il notebook lo accetta; per sicurezza usa l'ordine del modello.", { extra: true });
-      const bad = []; p.rows.slice(1).forEach((r, i) => { if (r.length !== spec.cols.length && !(i === p.rows.length - 2 && r.length === 1 && r[0] === '')) bad.push(`riga ${p.lines[i + 1]}: ${r.length === 1 && r[0] === '' ? 'vuota' : r.length + ' campi'}`); });
-      if (bad.length) add(s3, 'err', n, `${bad.length} righe con numero di campi diverso da ${spec.cols.length} (${rowsTxt(bad)}).`);
+      // con il separatore sbagliato le colonne sembrano mancare: si guarda l'intestazione letta con quello giusto
+      const P = headerPlan(n, pv.rows), sepBad = sep !== ',', sepFix = sepBad ? { sep: [n, sep] } : {};
+      const hdrFix = Object.assign({ hdr: [n, P.data] }, sepFix, P.guess ? { guess: true } : {});
+      T[n].plan = P; T[n].hdrFix = hdrFix;
+      const q = a => a.map(c => `'${c}'`).join(', ');
+      if (miss.length) {
+        const m = P.miss, add2 = P.blank.length && P.blank.every(uomOf) ? (P.blank.length === 1 ? ` Viene aggiunta con l'unità '${uomOf(P.blank[0])}'.` : ' Vengono aggiunte con le unità previste.') : P.blank.length ? ` ${P.blank.length === 1 ? (m.length === 1 ? 'Viene aggiunta' : `Viene aggiunta '${P.blank[0]}'`) : 'Vengono aggiunte'} senza dati: ${P.blank.length === 1 ? 'compilala' : 'compilale'} se li hai.` : '';
+        if (!m.length) add(s3, 'err', n, 'Le colonne non si riconoscono, perché il separatore è sbagliato.', { fix: sepFix });
+        else add(s3, 'err', n, `${m.length === 1 ? 'Manca la colonna' : `Mancano ${m.length} colonne:`} ${q(m)}.` + (P.hand.length ? '' : add2), P.hand.length ? { how: !P.raw.some(h => spec.cols.includes(h)) && P.raw.length === 1 ? 'Dipende dal separatore: separa i valori con una virgola e le colonne verranno riconosciute.' : (P.hand.length === 1 ? `Aggiungi '${P.hand[0]}' nella prima riga, con il nome scritto esattamente così, e il valore in tutte le righe.` : `Aggiungi ${P.hand.length === m.length ? 'le colonne' : q(P.hand)} nella prima riga, con i nomi scritti esattamente così, e i valori in tutte le righe.`) + (P.keep.length ? ' Se la colonna c\'è ma ha un altro nome, basta correggere il nome.' : P.dup ? ` Nella prima riga '${P.dup}' compare due volte: forse una delle due è la colonna che manca.` : '') } : { fix: hdrFix });
+      }
+      if (ext.length) {
+        const e = P.ext, man = P.keep.length;
+        if (!e.length) add(s3, 'err', n, 'La prima riga viene letta come un\'unica colonna, perché il separatore è sbagliato.', { fix: sepFix });
+        else add(s3, 'err', n, `${e.length === 1 ? 'C\'è una colonna non prevista' : `Ci sono ${e.length} colonne non previste`}: ${e.map(x => (x.h.trim() === '' ? 'una senza nome' + (x.drop ? ' e vuota' : '') : `'${x.h}'`) + (x.to ? ` (è '${x.to}'${x.h.trim() === x.to ? ' con uno spazio in più' : x.h.trim().toLowerCase() === x.to ? ' con le maiuscole' : ' scritto male?'})` : '')).join(', ')}.`, man ? { how: P.raw.length === 1 ? 'Dipende dal separatore: la prima riga viene letta tutta insieme.' : 'Se il nome è sbagliato, correggilo nella prima riga. Se la colonna è in più, toglila dal CSV con tutti i suoi valori.' } : { fix: hdrFix });
+      }
+      if (!miss.length && !ext.length && hdr.join() !== spec.cols.join()) add(s3, 'warn', n, "Le colonne ci sono tutte, ma in un ordine diverso da quello delle linee guida. Il notebook lo accetta. Ogni colonna si sposta con i suoi dati: controlla che i valori corrispondano ai nomi delle colonne.", P.full ? { extra: true, fix: hdrFix } : { extra: true, how: "Per sicurezza usa l'ordine delle linee guida. C'è anche una colonna ripetuta o una riga con un numero diverso di valori: sistema prima quella." });
+      const bad = []; p.rows.slice(1).forEach((r, i) => { if (r.length !== spec.cols.length && !(i === p.rows.length - 2 && r.length === 1 && r[0] === '')) bad.push(r.length === 1 && r[0] === '' ? `la riga ${p.lines[i + 1]} è vuota` : `la riga ${p.lines[i + 1]} ha ${PL(r.length, 'un solo valore', 'valori')} invece di ${spec.cols.length}`); });
+      if (bad.length) add(s3, 'err', n, ...detail(PL(bad.length, 'Una riga non ha tanti valori quante sono le colonne', 'righe non hanno tanti valori quante sono le colonne'), bad, P.full && pv.rows.slice(1).every((r, i) => !(r.length === 1 && r[0] === '') || i === pv.rows.length - 2) ? { fix: hdrFix } : P.rect && P.raw.length !== spec.cols.length && !sepBad && !bad.some(b => /vuota$/.test(b)) ? { how: 'Dipende dalle colonne mancanti o in più: sistemate quelle, anche le righe tornano a posto.' } : { how: "Se i valori sono troppi, di solito c'è una virgola dentro un testo o un decimale scritto con la virgola: togli la virgola dal testo e usa il punto nei numeri. Se sono pochi, manca una virgola: anche una cella vuota vuole la sua. Le righe vuote vanno cancellate." }));
       for (const [c, L] of Object.entries(spec.len)) {
         if (!H.includes(c)) continue;
         const long = obj.filter(o => String(isNA(o[c]) ? 'nan' : o[c]).length > L);
-        if (long.length) add(s3, 'err', n, `Campo '${c}' più lungo di ${L} caratteri in ${long.length} righe (righe ${rowsTxt(long.map(o => o._line))}; es. ${list(long.map(o => o[c]), 3)}).`);
+        if (long.length) add(s3, 'err', n, ...column(c, `un testo supera il limite di ${L} caratteri`, `testi superano il limite di ${L} caratteri`, long, { how: `Il limite va rispettato, spazi compresi: accorcia il testo in '${c}'.` }));
       }
       if (!R.files[n] || !R.files[n].struttura) add(s3, 'ok', n, `${obj.length} righe, ${H.length} colonne`);
     }
@@ -228,30 +289,31 @@
     const s4 = sec('numeri', 'Valori numerici e unità', 'Giaciture intere in gradi (deg), rigetti decimali in millimetri (mm), rake e pitch interi in gradi.');
     const num = v => !isNA(v) && /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(v.trim());
     const intLike = v => num(v) && Number.isInteger(Number(v));
-    const numCheck = (n, fields, test, what, uomFields, uom) => {
+    const numCheck = (n, fields, test, what, uomFields, uom, how) => {
       const t = T[n]; if (!t) return; let errs = 0;
-      for (const c of fields) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !isNA(o[c]) && !test(o[c])); if (b.length) { errs++; add(s4, 'err', n, `Campo '${c}': ${b.length} valori non validi, devono essere ${what} o vuoti (${list(b.map(o => o[c]))}; righe ${rowsTxt(b.map(o => o._line), 10)}).`); } }
-      for (const c of uomFields) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !isNA(o[c]) && o[c].toUpperCase() !== uom.toUpperCase()); if (b.length) { errs++; const syn = SYN[uom], m = {}; b.forEach(o => { if (syn.includes(o[c].trim().toLowerCase())) m[o[c]] = uom; }); const ok = b.every(o => m[o[c]]); add(s4, 'err', n, `Campo '${c}': ${b.length} valori non validi, deve essere '${uom}' (${list(b.map(o => o[c]))}; righe ${rowsTxt(b.map(o => o._line), 10)}).`, ok ? { fix: { replace: [n, c, m] } } : null); } }
-      for (const c of uomFields) { if (t.H.includes(c) && t.rows.length && t.rows.every(o => isNA(o[c]))) { errs++; add(s4, 'err', n, `La colonna '${c}' è completamente vuota: il notebook non riesce a leggerla e si ferma ("Can only use .str accessor"). Scrivi '${uom}' almeno in una riga, anche dove il valore manca.`, { fix: { fillUom: [n, c, uom] } }); } }
+      for (const c of fields) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !isNA(o[c]) && !test(o[c])); if (b.length) { errs++; add(s4, 'err', n, ...column(c, `un valore non è ${what[0]}`, `valori non sono ${what[1]}`, b, { how })); } }
+      for (const c of uomFields) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !isNA(o[c]) && o[c].toUpperCase() !== uom.toUpperCase()); if (b.length) { errs++; const syn = SYN[uom], m = {}; b.forEach(o => { if (syn.includes(o[c].trim().toLowerCase())) m[o[c]] = uom; }); const ok = b.every(o => m[o[c]]); add(s4, 'err', n, ...column(c, `l'unità di misura deve essere '${uom}', ma c'è un valore diverso`, `unità di misura diverse da '${uom}'`, b, ok ? { fix: { replace: [n, c, m] } } : { how: `Qui si scrive solo '${uom}'. Attenzione: se i valori sono in un'altra unità, vanno prima convertiti in ${uom === 'mm' ? 'millimetri' : 'gradi'}.` })); } }
+      for (const c of uomFields) { if (t.H.includes(c) && t.rows.length && t.rows.every(o => isNA(o[c]))) { errs++; add(s4, 'err', n, `La colonna '${c}' è tutta vuota e il notebook si ferma quando la legge. Ci va scritto '${uom}', anche dove il valore manca.`, { fix: { fillUom: [n, c, uom] } }); } }
       return errs;
     };
+    const INT = "Scrivi i gradi come numero intero, per esempio 45: niente decimali, simbolo ° o lettere. Se il dato manca lascia la cella vuota.";
     for (const n of ['main_fault_derived_attributes.csv', 'main_horizon_derived_attributes.csv']) {
       if (!T[n]) continue;
-      const e = numCheck(n, ['mean_dip_azimuth', 'mean_dip', 'mean_strike'], intLike, 'numeri interi', ['mean_dip_azimuth_uom', 'mean_dip_uom', 'mean_strike_uom'], 'deg');
+      const e = numCheck(n, ['mean_dip_azimuth', 'mean_dip', 'mean_strike'], intLike, ['un numero intero', 'numeri interi'], ['mean_dip_azimuth_uom', 'mean_dip_uom', 'mean_strike_uom'], 'deg', INT);
       const rng = [['mean_dip', 0, 90], ['mean_dip_azimuth', 0, 360], ['mean_strike', 0, 360]];
-      for (const [c, a, b] of rng) { const o = T[n].rows.filter(r => num(r[c]) && (Number(r[c]) < a || Number(r[c]) > b)); if (o.length) add(s4, 'warn', n, `Campo '${c}': ${o.length} valori fuori dall'intervallo ${a}–${b} gradi (righe ${rowsTxt(o.map(r => r._line))}).`, { extra: true }); }
+      for (const [c, a, b] of rng) { const o = T[n].rows.filter(r => num(r[c]) && (Number(r[c]) < a || Number(r[c]) > b)); if (o.length) add(s4, 'warn', n, ...column(c, `un valore non è fra ${a} e ${b} gradi`, `valori non sono fra ${a} e ${b} gradi`, o, { extra: true, how: c === 'mean_dip' ? "L'inclinazione va da 0 (orizzontale) a 90 (verticale). Controlla di non averla scambiata con l'immersione (mean_dip_azimuth)." : `Gli angoli rispetto al nord vanno da 0 a 360 gradi, senza segno meno: controlla i valori di '${c}'.` })); }
       if (!e) add(s4, 'ok', n, 'Giaciture e unità corrette');
     }
     {
       const n = 'main_fault_kinematics_attributes.csv';
       if (T[n]) {
         const fl = ['net_slip', 'hor_throw', 'ver_throw', 'str_slip', 'heave', 'dip_slip'];
-        let e = numCheck(n, fl, num, 'numeri decimali', ['net_slip_uom', 'hor_throw_uom', 'ver_throw_uom', 'str_slip_uom', 'heave_uom', 'dip_slip_uom'], 'mm');
-        e += numCheck(n, ['rake', 'pitch'], intLike, 'numeri interi', ['rake_uom', 'pitch_uom'], 'deg');
+        let e = numCheck(n, fl, num, ['un numero', 'numeri'], ['net_slip_uom', 'hor_throw_uom', 'ver_throw_uom', 'str_slip_uom', 'heave_uom', 'dip_slip_uom'], 'mm', "Scrivi il rigetto in millimetri con il punto per i decimali, per esempio 120.0: niente virgola, lettere o unità di misura. Se il dato manca lascia la cella vuota.");
+        e += numCheck(n, ['rake', 'pitch'], intLike, ['un numero intero', 'numeri interi'], ['rake_uom', 'pitch_uom'], 'deg', INT);
         const q = fl.filter(c => T[n].H.includes(c) && T[n].rows.length && T[n].rows.every(o => !isNA(o[c]) && /^[+-]?\d+$/.test(o[c].trim())));
-        if (q.length) add(s4, 'err', n, `Le colonne ${q.join(', ')} contengono solo numeri interi senza celle vuote: il notebook le legge come interi e le rifiuta ("devono essere float"). Scrivi i valori con il decimale (es. 120.0).`, { fix: { decimals: [n, q] } });
+        if (q.length) add(s4, 'err', n, `${q.length === 1 ? `Colonna '${q[0]}': i rigetti sono scritti` : `Colonne ${q.map(c => `'${c}'`).join(', ')}: i rigetti sono scritti`} senza decimali (es. 120) e il notebook li rifiuta. Vanno scritti con il decimale, anche se è zero (es. 120.0).`, { fix: { decimals: [n, q] } });
         const rk = T[n].rows.filter(r => num(r.rake) && Math.abs(Number(r.rake)) > 180);
-        if (rk.length) add(s4, 'warn', n, `rake fuori dall'intervallo −180/+180 in ${rk.length} righe (righe ${rowsTxt(rk.map(r => r._line))}).`, { extra: true });
+        if (rk.length) add(s4, 'warn', n, ...column('rake', 'un valore non è fra −180 e +180 gradi', 'valori non sono fra −180 e +180 gradi', rk, { extra: true, how: 'Il rake si misura sul piano di faglia e va da −180 a +180 gradi: controlla il valore.' }));
         if (!e) add(s4, 'ok', n, 'Rigetti, rake, pitch e unità corretti');
       }
     }
@@ -260,7 +322,7 @@
     const s5 = sec('booleani', 'Campi vero/falso', 'active_fault, seismogenic_fault e capable_fault ammettono solo TRUE, FALSE o ND.');
     for (const [n, cols] of Object.entries(BOOL)) {
       const t = T[n]; if (!t) continue; let e = 0;
-      for (const c of cols) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !['TRUE', 'FALSE', 'ND'].includes(String(o[c] === undefined ? '' : o[c]).trim().toUpperCase()) || isNA(o[c])); if (b.length) { e++; add(s5, 'err', n, `Colonna '${c}': ${b.length} valori non validi (${list(b.map(o => isNA(o[c]) ? '(vuoto)' : o[c]))}; righe ${rowsTxt(b.map(o => o._line))}). Usa TRUE, FALSE o ND.`); } }
+      for (const c of cols) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !['TRUE', 'FALSE', 'ND'].includes(String(o[c] === undefined ? '' : o[c]).trim().toUpperCase()) || isNA(o[c])); if (b.length) { e++; add(s5, 'err', n, ...column(c, 'un valore non è TRUE, FALSE o ND', 'valori non sono TRUE, FALSE o ND', b, { how: "Scrivi TRUE per sì, FALSE per no, ND se il dato non c'è: la cella non può restare vuota." })); } }
       if (!e) add(s5, 'ok', n, 'Valori ammessi');
     }
 
@@ -270,20 +332,20 @@
     for (const [n, cols] of Object.entries(IDS)) {
       const t = T[n]; if (!t) continue; let e = 0;
       for (const [c, pfx] of Object.entries(cols)) {
-        if (!t.H.includes(c)) { add(s6, 'err', n, `Colonna '${c}' non trovata.`); e++; continue; }
+        if (!t.H.includes(c)) { add(s6, 'err', n, `Non posso controllare gli ID: manca la colonna '${c}'.`, t.plan.has(c) ? { fix: t.hdrFix } : { how: 'Aggiungi la colonna, con il nome scritto esattamente così nella prima riga.' }); e++; continue; }
         const re = new RegExp('^' + pfx + '_\\d{4}_\\d{3}$'), bad = [];
         for (const o of t.rows) {
           const v = isNA(o[c]) ? 'nan' : o[c];
-          if (n === 'main_unit_attributes.csv' && c !== 'id' && ['dem', 'nd', 'ND'].includes(v)) { add(s6, 'warn', n, `'${v}' in ${c} (riga ${o._line}): ammesso come avviso.`); continue; }
-          if (n === 'main_horizon_attributes.csv' && c !== 'id' && v.toLowerCase() === 'nd') { add(s6, 'warn', n, `'${v}' in ${c} (riga ${o._line}): ammesso come avviso.`); continue; }
-          if (n === 'main_horizon_attributes.csv' && c !== 'id' && v === 'dem') { add(s6, 'err', n, `'dem' non è ammesso in ${c} (riga ${o._line}).`); e++; continue; }
+          if (n === 'main_unit_attributes.csv' && c !== 'id' && ['dem', 'nd', 'ND'].includes(v)) { add(s6, 'warn', n, `Colonna '${c}', riga ${o._line}${OBJ_ID.test(o.id || '') ? ` (${o.id})` : ''}: c'è '${v}' al posto dell'ID di una superficie. È ammesso.`, { how: v === 'dem' ? "Niente, se il limite dell'unità è davvero la topografia. Altrimenti scrivi l'ID della superficie." : "Niente, se la superficie non è stata modellata. Altrimenti scrivi il suo ID." }); continue; }
+          if (n === 'main_horizon_attributes.csv' && c !== 'id' && v.toLowerCase() === 'nd') { add(s6, 'warn', n, `Colonna '${c}', riga ${o._line}${OBJ_ID.test(o.id || '') ? ` (${o.id})` : ''}: c'è '${v}' al posto dell'ID di un'unità. È ammesso.`, { how: "Niente, se l'unità non è stata modellata. Altrimenti scrivi il suo ID." }); continue; }
+          if (n === 'main_horizon_attributes.csv' && c !== 'id' && v === 'dem') { add(s6, 'err', n, `Colonna '${c}', riga ${o._line}${OBJ_ID.test(o.id || '') ? ` (${o.id})` : ''}: qui non si può scrivere 'dem'.`, { how: "Scrivi l'ID dell'unità, per esempio UNT_0001_001, oppure 'nd' se non è stata modellata. 'dem' si usa solo in main_unit_attributes.csv." }); e++; continue; }
           if (!re.test(v)) bad.push(o);
         }
-        if (bad.length) { e++; add(s6, 'err', n, `Colonna '${c}': ${bad.length} ID con formato non valido, atteso ${pfx}_XXXX_XXX (${bad.slice(0, 5).map(o => `riga ${o._line}: '${isNA(o[c]) ? '' : o[c]}'`).join(', ')}${bad.length > 5 ? ' e altri ' + (bad.length - 5) : ''}).`); }
+        if (bad.length) { e++; add(s6, 'err', n, ...column(c, `un ID non segue lo schema ${pfx}_XXXX_XXX`, `ID non seguono lo schema ${pfx}_XXXX_XXX`, bad, { how: `L'ID è fatto da ${pfx}, quattro cifre e tre cifre, separati da '_': per esempio ${pfx}_0001_001.${c === 'id' ? ' Deve essere uguale negli altri CSV e nel nome della geometria.' : ' Deve essere un ID che esiste nel suo CSV.'}` })); }
         if (c === 'id') {
           const vals = t.rows.map(o => isNA(o.id) ? 'nan' : o.id), seen = new Set(), dup = new Set();
           vals.forEach(v => seen.has(v) ? dup.add(v) : seen.add(v));
-          if (dup.size) { e++; add(s6, 'err', n, `Colonna 'id': ${dup.size} ID duplicati (${list([...dup])}).`); }
+          if (dup.size) { e++; add(s6, 'err', n, ...column('id', 'un ID è ripetuto', 'righe usano un ID ripetuto', t.rows.filter(o => dup.has(isNA(o.id) ? 'nan' : o.id)), { how: 'Ogni riga deve avere un ID diverso. Se la riga è doppia cancellane una; se sono oggetti diversi dai a uno dei due un ID nuovo, anche negli altri CSV e nel file .ts.' })); }
           idSets[n] = seen;
         }
       }
@@ -293,15 +355,15 @@
       const have = files.filter(f => idSets[f]); if (have.length < 2) continue;
       const ref = idSets[have[0]];
       for (const f of have.slice(1)) {
-        const d = [...ref].filter(x => !idSets[f].has(x)).concat([...idSets[f]].filter(x => !ref.has(x)));
-        if (d.length) add(s6, 'err', f, `Gli ID non corrispondono a quelli di ${have[0]}: ${d.length} differenze (${list(d)}).`);
+        const nome = x => x === 'nan' ? '(riga senza ID)' : x, no = [...ref].filter(x => !idSets[f].has(x)).map(nome), solo = [...idSets[f]].filter(x => !ref.has(x)).map(nome);
+        if (no.length || solo.length) add(s6, 'err', f, ...detail(`Gli ID non sono gli stessi di ${have[0]}`, [no.length && `${no.length === 1 ? 'manca' : 'mancano'} qui ${list(no)}`, solo.length && `${solo.length === 1 ? 'c\'è' : 'ci sono'} solo qui ${list(solo)}`].filter(Boolean), { ids: no.concat(solo).filter(x => OBJ_ID.test(x)), how: `I due file devono descrivere gli stessi oggetti, una riga per ciascuno. Aggiungi la riga che manca (le misure che non hai restano vuote) o togli quella in più; se un ID è scritto in modo diverso, correggilo.` }));
       }
     }
     // extra: riferimenti a ID esistenti
     const srf = idSets['main_horizon_attributes.csv'], unt = idSets['main_unit_attributes.csv'];
-    const refCheck = (n, cols, set, what) => { const t = T[n]; if (!t || !set) return; for (const c of cols) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !isNA(o[c]) && /^[A-Z]{3}_\d{4}_\d{3}$/.test(o[c]) && !set.has(o[c])); if (b.length) add(s6, 'warn', n, `${c}: ${b.length} riferimenti a ${what} che non esistono (${list(b.map(o => o[c]))}; righe ${rowsTxt(b.map(o => o._line))}).`, { extra: true }); } };
-    refCheck('main_unit_attributes.csv', ['id_surface_top', 'id_surface_bottom'], srf, 'superfici di main_horizon_attributes.csv');
-    refCheck('main_horizon_attributes.csv', ['id_ref_unit_up', 'id_ref_unit_down'], unt, 'unità di main_unit_attributes.csv');
+    const refCheck = (n, cols, set, what) => { const t = T[n]; if (!t || !set) return; for (const c of cols) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !isNA(o[c]) && /^[A-Z]{3}_\d{4}_\d{3}$/.test(o[c]) && !set.has(o[c])); if (b.length) add(s6, 'warn', n, ...column(c, `un ID non esiste fra ${what}`, `ID non esistono fra ${what}`, b, { extra: true, how: `Controlla che l'ID in '${c}' sia scritto bene. Se è giusto, aggiungi la riga che manca.` })); } };
+    refCheck('main_unit_attributes.csv', ['id_surface_top', 'id_surface_bottom'], srf, 'le superfici di main_horizon_attributes.csv');
+    refCheck('main_horizon_attributes.csv', ['id_ref_unit_up', 'id_ref_unit_down'], unt, 'le unità di main_unit_attributes.csv');
 
     /* 7. codici */
     const s7 = sec('codici', 'Codici dei vocabolari', 'Ogni campo codificato deve usare un codice delle codelist (per i colori, un numero della palette).');
@@ -309,18 +371,19 @@
     for (const [n, cols] of Object.entries(CODES)) {
       const t = T[n]; if (!t) continue; let e = 0;
       for (const c of cols) {
-        if (!t.H.includes(c)) { add(s7, 'err', n, `Colonna '${c}' non trovata.`); e++; continue; }
+        if (!t.H.includes(c)) { add(s7, 'err', n, `Non posso controllare i codici: manca la colonna '${c}'.`, t.plan.has(c) ? { fix: t.hdrFix } : { how: 'Aggiungi la colonna, con il nome scritto esattamente così nella prima riga.' }); e++; continue; }
         const dom = D.domains[c]; if (!dom) continue;
         const isColor = c.startsWith('color_');
         const valid = new Set(dom.map(x => isColor ? String(parseInt(x, 10)) : x.trim().toLowerCase()));
         const vals = t.rows.filter(o => !isNA(o[c]));
-        if (isColor) { const nn = vals.filter(o => !intLike(o[c])); if (nn.length) { e++; add(s7, 'err', n, `Colonna '${c}': valori non convertibili in numero intero (${list(nn.map(o => o[c]))}).`); continue; } }
+        if (isColor) { const nn = vals.filter(o => !intLike(o[c])); if (nn.length) { e++; add(s7, 'err', n, ...column(c, 'un colore non è un numero intero', 'colori non sono numeri interi', nn, { how: 'Il colore si indica con il numero della palette delle linee guida, per esempio 100, non con il nome, il codice esadecimale o i valori RGB. I numeri sono in «Cerca un codice».' })); continue; } }
         const b = vals.filter(o => !valid.has(isColor ? String(Number(o[c])) : o[c].trim().toLowerCase()));
         if (b.length) {
           e++; const u = [...new Set(b.map(o => o[c]))];
           const sug = isColor ? '' : u.slice(0, 3).map(v => { const s = near(v.trim(), c); return s.length ? `'${v}' → forse ${s.map(x => x + (D.labels[x] ? ' (' + D.labels[x][0] + ')' : '')).join(' o ')}` : ''; }).filter(Boolean).join('; ');
           const m = {}; if (!isColor) u.forEach(v => { const s1 = near(v.trim(), c); if (s1.length && lev(v.trim(), s1[0]) <= 2 && (s1.length === 1 || lev(v.trim(), s1[1]) > lev(v.trim(), s1[0]))) m[v] = s1[0]; });
-          add(s7, 'err', n, `Colonna '${c}': ${b.length} valori non validi (righe ${rowsTxt(b.map(o => o._line))}; valori ${list(u)}).` + (sug ? ' ' + sug + '.' : ''), { codes: c, bad: u, fix: u.every(v => m[v]) ? { replace: [n, c, m], guess: true } : null });
+          const [msg, ext] = column(c, isColor ? 'un numero di colore non esiste nella palette' : 'un codice non esiste nella codelist', isColor ? 'righe hanno un numero di colore che non esiste nella palette' : 'righe hanno un codice che non esiste nella codelist', b);
+          add(s7, 'err', n, msg + (sug ? `${ext.more ? '' : ' '}${ext.more ? '' : `Suggerimento: ${sug}.`}` : ''), { more: ext.more && sug ? ext.more.concat(`suggerimento: ${sug}`) : ext.more, ids: ext.ids, how: `Scegli il codice giusto dalla lista qui nella pagina, oppure cercalo in «Cerca un codice» e scrivilo nella colonna '${c}'. Va scritto il codice, non la descrizione.`, codes: c, bad: u, fix: u.every(v => m[v]) ? { replace: [n, c, m], guess: true } : null });
         }
       }
       if (!e) add(s7, 'ok', n, 'Tutti i codici sono nelle codelist');
@@ -400,12 +463,12 @@
         Object.keys(j).filter(k => !(k in DESCRIPTOR)).forEach(k => add(s9, 'warn', 'descriptor.json', `Campo non previsto: '${k}'.`));
         if (typeof j.code === 'string' && cms.size && ![...cms].every(c => c === j.code)) add(s9, 'warn', 'descriptor.json', `Il code del descriptor ('${j.code}') è diverso dal code_model dei CSV (${list([...cms])}).`, { extra: true });
         // linee guida §5: name è il nome sintetico del modello, al massimo 15 caratteri
-        if (typeof j.name === 'string' && j.name.trim().length > 15) add(s9, 'warn', 'descriptor.json', `Il name '${j.name}' ha ${j.name.trim().length} caratteri: le linee guida chiedono un nome sintetico di al massimo 15 caratteri. La descrizione completa va in description.`, { extra: true });
+        if (typeof j.name === 'string' && j.name.trim().length > 15) add(s9, 'warn', 'descriptor.json', `Il nome del modello ('name') supera il limite di 15 caratteri: '${j.name}' ne ha ${j.name.trim().length}.`, { extra: true, how: "Il limite va rispettato, spazi compresi: scrivi in 'name' un nome breve e metti quello completo in 'description'." });
         if (!e) add(s9, 'ok', 'descriptor.json', 'Struttura corretta');
         R.descriptor = j;
       }
     }
-    if (cms.size > 1) add(s3, 'warn', null, `Nei CSV ci sono più valori di code_model: ${list([...cms])}. Di solito il pacchetto descrive un solo modello.`, { extra: true });
+    if (cms.size > 1) add(s3, 'warn', null, `Nei CSV la colonna 'code_model' ha valori diversi: ${list([...cms])}.`, { extra: true, how: 'Di solito il pacchetto descrive un solo modello: scrivi lo stesso codice in tutte le righe di tutti i CSV, uguale al code del descriptor.json.' });
 
     /* 10. colori ed età secondo le linee guida (tutta verifica aggiuntiva) */
     const s10 = sec('carg', 'Colori, trasparenza ed età', 'Verifica aggiuntiva dalle linee guida ISPRA: colore delle faglie per tipo (Tabella 5), colore di superfici e unità per età o tipo di roccia (Tabella 2), valori di color_tone, ordine delle età.');
@@ -421,7 +484,7 @@
       const nf = 'main_fault_attributes.csv', tf = T[nf];
       if (tf && tf.H.includes('type_fault') && tf.H.includes('color_fault')) {
         const bad = tf.rows.map(o => ({ o, want: C.fault[String(o.type_fault || '').trim().toUpperCase()], got: colOf(o.color_fault) })).filter(x => x.want && x.got !== x.want);
-        if (bad.length) add(s10, 'warn', nf, `color_fault non coerente con type_fault in ${bad.length} ${bad.length === 1 ? 'faglia' : 'faglie'}: ${ex(bad, x => `${x.o.id} è ${x.o.type_fault}, colore atteso ${x.want} (${C.kinematics[x.want]}), trovato ${isNA(x.o.color_fault) ? 'vuoto' : x.o.color_fault}`)}. Tabella 5 delle linee guida.`, { extra: true, kind: 'color', ids: ids(bad.map(x => x.o)), fix: { cells: [nf, 'color_fault', bad.map(x => [x.o._line, String(x.want)])] } });
+        if (bad.length) add(s10, 'warn', nf, ...detail(`Il colore (color_fault) non corrisponde al tipo di faglia (type_fault) in ${PL(bad.length, 'una faglia', 'faglie')}`, bad.map(x => `${x.o.id} è ${x.o.type_fault}${D.labels[x.o.type_fault] ? ` (${nm(x.o.type_fault)})` : ''}: il colore previsto è ${x.want}, ${C.kinematics[x.want]}, ma ${isNA(x.o.color_fault) ? 'la cella è vuota' : `c'è ${x.o.color_fault}`}`), { extra: true, kind: 'color', ids: ids(bad.map(x => x.o)), fix: { cells: [nf, 'color_fault', bad.map(x => [x.o._line, String(x.want)])] } }));
         else if (tf.rows.length) add(s10, 'ok', nf, 'Colori delle faglie coerenti con il tipo (Tabella 5)', X);
       }
       // superfici e unità: colore per età o per tipo di roccia, color_tone per rango, ordine delle età
@@ -462,14 +525,14 @@
           }
         }
         const lab = x => `${x.o.id} (${x.o[older] || '–'}–${x.o[younger] || '–'})`;
-        if (wrongCol.length) add(s10, 'warn', n, `${cc} non corrisponde all'età in ${wrongCol.length} ${wrongCol.length === 1 ? one : many}: ${ex(wrongCol, x => `${lab(x)} ha ${x.col}${x.sug ? `, per ${nm(x.sug[1])} il colore è ${x.sug[0]}` : ''}`)}. Il colore va scelto in base all'età (Tabella 2) o fra quelli delle rocce plutoniche, vulcaniche (79–82) e metamorfiche (84, 86, 87, 90).`, { extra: true, kind: 'color', ids: ids(wrongCol.map(x => x.o)) });
-        if (wrongRock.length) add(s10, 'warn', n, `Colore da roccia ${wrongRock[0].rk === 'igneous' ? 'plutonica o vulcanica' : 'metamorfica'} con una litologia di altro tipo in ${wrongRock.length} ${wrongRock.length === 1 ? one : many}: ${ex(wrongRock, x => `${x.o.id} ha ${x.col} e litologia ${x.l}${lith ? "" : " (unità sopra e sotto)"}`)}. I colori 79–82 sono per rocce ignee (RI, RV), 84–90 per rocce metamorfiche (RM).`, { extra: true, kind: 'color', ids: ids(wrongRock.map(x => x.o)) });
-        if (wrongTone.length) add(s10, 'warn', n, `color_tone non ammesso in ${wrongTone.length} ${wrongTone.length === 1 ? one : many}: ${ex(wrongTone, x => `${x.o.id} ha ${x.v}, ammessi ${x.ok.join(', ')}`)}. Per un colore di periodo si usa solo 100, di epoca 100/70/50, di età-piano 100/70/50/30/10; per le rocce plutoniche, vulcaniche e metamorfiche solo 100.${wrongTone.some(x => String(x.v).trim() === '1') ? ' Il valore 1 non è previsto: se intendevi "opaco", è 100.' : ''}`, { extra: true, ids: ids(wrongTone.map(x => x.o)) });
-        if (inverted.length) add(s10, 'warn', n, `Età invertite in ${inverted.length} ${inverted.length === 1 ? one : many}: ${ex(inverted, x => `${x.id}: ${older} ${x[older]} è più recente di ${younger} ${x[younger]}`)}. ${older} è l'età più antica, ${younger} la più recente.`, { extra: true, ids: ids(inverted) });
+        if (wrongCol.length) add(s10, 'warn', n, ...detail(`Il colore (${cc}) non corrisponde all'età in ${PL(wrongCol.length, n === 'main_unit_attributes.csv' ? "un'unità" : 'una superficie', many)}`, wrongCol.map(x => `${lab(x)} ha ${x.col}${x.sug ? `, per ${nm(x.sug[1])} il colore è ${x.sug[0]}` : ''}`), { extra: true, kind: 'color', ids: ids(wrongCol.map(x => x.o)), how: `In '${cc}' scrivi il colore dell'età (Tabella 2). Solo per le rocce plutoniche e vulcaniche (79–82) e metamorfiche (84, 86, 87, 90) il colore dipende dal tipo di roccia.` }));
+        if (wrongRock.length) add(s10, 'warn', n, ...detail(`Il colore è quello delle rocce ${wrongRock[0].rk === 'igneous' ? 'plutoniche o vulcaniche' : 'metamorfiche'}, ma la litologia è di altro tipo, in ${PL(wrongRock.length, n === 'main_unit_attributes.csv' ? "un'unità" : 'una superficie', many)}`, wrongRock.map(x => `${x.o.id} ha colore ${x.col} e litologia ${x.l}${lith ? '' : ' (unità sopra e sotto)'}`), { extra: true, kind: 'color', ids: ids(wrongRock.map(x => x.o)), how: `I colori 79–82 sono per le rocce ignee (codici RI e RV), 84–90 per quelle metamorfiche (RM). Per le altre rocce scrivi in '${cc}' il colore dell'età; se è sbagliata la litologia, correggi quella.` }));
+        if (wrongTone.length) add(s10, 'warn', n, ...detail(`La tonalità (color_tone) non è fra quelle previste in ${PL(wrongTone.length, n === 'main_unit_attributes.csv' ? "un'unità" : 'una superficie', many)}`, wrongTone.map(x => `${x.o.id} ha ${x.v}, ${x.ok.length === 1 ? 'è ammesso solo' : 'sono ammessi'} ${x.ok.join(', ')}`), { extra: true, ids: ids(wrongTone.map(x => x.o)), how: `In 'color_tone' va la percentuale del colore: per un periodo solo 100, per un'epoca 100, 70 o 50, per un'età-piano 100, 70, 50, 30 o 10, per le rocce plutoniche, vulcaniche e metamorfiche solo 100.${wrongTone.some(x => String(x.v).trim() === '1') ? ' Se con 1 intendevi "opaco", scrivi 100.' : ''}` }));
+        if (inverted.length) add(s10, 'warn', n, ...detail(`Le due età (${older} e ${younger}) sono invertite in ${PL(inverted.length, n === 'main_unit_attributes.csv' ? "un'unità" : 'una superficie', many)}`, inverted.map(x => `${x.id} ha ${older} ${x[older]} (${nm(x[older])}), più recente di ${younger} ${x[younger]} (${nm(x[younger])})`), { extra: true, ids: ids(inverted), how: `In '${older}' va l'età più antica, in '${younger}' la più recente: scambia i due codici.` }));
         if (!wrongCol.length && !wrongRock.length && !wrongTone.length && !inverted.length && t.rows.length) add(s10, 'ok', n, 'Colori, color_tone ed età coerenti con le linee guida', X);
       }
       const tones = 'main_fault_attributes.csv';
-      if (T[tones] && T[tones].H.includes('color_tone')) { const b = T[tones].rows.filter(o => !isNA(o.color_tone) && !(intLike(o.color_tone) && [100, 70, 50, 30, 10, 0].includes(Number(o.color_tone)))); if (b.length) add(s10, 'warn', tones, `color_tone non ammesso in ${b.length} faglie (${list(b.map(o => o.id + ': ' + o.color_tone))}): i valori previsti sono 100, 70, 50, 30, 10 e 0.${b.some(o => String(o.color_tone).trim() === '1') ? ' Se intendevi "opaco", è 100.' : ''}`, { extra: true, ids: ids(b) }); }
+      if (T[tones] && T[tones].H.includes('color_tone')) { const b = T[tones].rows.filter(o => !isNA(o.color_tone) && !(intLike(o.color_tone) && [100, 70, 50, 30, 10, 0].includes(Number(o.color_tone)))); if (b.length) add(s10, 'warn', tones, ...column('color_tone', 'una tonalità non è fra quelle previste', 'tonalità non sono fra quelle previste', b, { extra: true, how: `In 'color_tone' va la percentuale del colore: 100, 70, 50, 30, 10 o 0.${b.some(o => String(o.color_tone).trim() === '1') ? ' Se con 1 intendevi "opaco", scrivi 100.' : ''}` })); }
     }
 
     /* 11. caricamento nel visualizzatore Geo-IT3D (verifica aggiuntiva, dal codice del visualizzatore) */
@@ -486,10 +549,10 @@
       const csvs = Object.keys(CSV).concat(Object.keys(OPTIONAL)).filter(n => txt[n]);
       for (const n of csvs) {
         const text = txt[n].text.replace(/^\ufeff/, ''), first = (text.split('\n')[0] || '').split(',')[0].trim();
-        if (first !== 'id') add(s11, 'warn', n, `La prima colonna è '${first}': Geo-IT3D usa la prima colonna come ID e non troverebbe gli attributi. Metti 'id' per prima.`, BL);
+        if (first !== 'id') add(s11, 'warn', n, `La prima colonna è '${first.slice(0, 40)}' invece di 'id': Geo-IT3D cerca gli ID nella prima colonna e non troverebbe gli attributi.`, T[n] && T[n].H[0] === 'id' && T[n].sep !== ',' ? { extra: true, block: true, fix: { sep: [n, T[n].sep] } } : first === '"id"' ? (parseCSV(text, ',').rows.some(r => r.some(v => /[,\n"]/.test(v))) ? Object.assign({ how: 'Togli le virgolette dai nomi delle colonne e dai valori.' }, BL) : { extra: true, block: true, fix: { unquote: n } }) : T[n] && T[n].sep === ',' && T[n].plan.full ? { extra: true, block: true, fix: T[n].hdrFix } : Object.assign({ how: "Sposta la colonna 'id' al primo posto, con tutti i suoi valori." }, BL));
         if (text.includes('"')) {
           const p = parseCSV(text, ','), withSep = p.rows.some(r => r.some(v => /[,\n"]/.test(v)));
-          add(s11, 'warn', n, withSep ? 'Ci sono campi fra virgolette che contengono virgole: Geo-IT3D legge i CSV senza interpretare le virgolette, quindi le colonne si spostano. Togli le virgole da quei testi.' : 'Ci sono valori fra virgolette: Geo-IT3D legge le virgolette come parte del valore, e i codici non vengono riconosciuti.', withSep ? BL : { extra: true, block: true, fix: { unquote: n } });
+          add(s11, 'warn', n, withSep ? 'Alcuni testi fra virgolette contengono una virgola: Geo-IT3D la prende per un separatore e sposta tutte le colonne che seguono.' : 'Alcuni valori sono fra virgolette: Geo-IT3D le legge come parte del valore e non riconosce i codici.', withSep ? Object.assign({ how: "Togli la virgola da quei testi, per esempio 'Faglia A, ramo nord' diventa 'Faglia A - ramo nord', e togli le virgolette." }, BL) : { extra: true, block: true, fix: { unquote: n } });
         }
       }
       // GOCAD: intestazione come la legge il parser del visualizzatore
@@ -574,7 +637,7 @@
           const u = Object.keys(m);
           // nel database di Geo-IT3D questi campi sono obbligatori: un codice non trovato ferma il caricamento
           const must = ['type_fault', 'color_fault', 'color_surface', 'type_unit'].includes(c);
-          if (u.length) add(s11, 'warn', n, `Colonna '${c}': ${u.length} codici scritti in modo diverso dalla codelist (${u.slice(0, 4).map(v => `'${v}' → '${m[v]}'`).join(', ')}${u.length > 4 ? ' e altri' : ''}). Il notebook li accetta, ma Geo-IT3D cerca il codice esatto${must ? ': il campo è obbligatorio e il caricamento si fermerebbe' : ' e lascerebbe il campo vuoto'}.`, Object.assign({ fix: { replace: [n, c, m] } }, must ? BL : { extra: true }));
+          if (u.length) add(s11, 'warn', n, `Colonna '${c}': ${PL(u.length, 'un codice è scritto', 'codici sono scritti')} in modo un po' diverso dalla codelist (${u.slice(0, 4).map(v => `'${v}' → '${m[v]}'`).join(', ')}${u.length > 4 ? ' e altri' : ''}). Il notebook lo accetta, ma Geo-IT3D vuole il codice esatto${must ? ': qui il caricamento si fermerebbe' : ' e lascerebbe il campo vuoto'}.`, Object.assign({ fix: { replace: [n, c, m] } }, must ? BL : { extra: true }));
         }
       }
       // descriptor: Geo-IT3D mostra description.it e description.en
@@ -586,13 +649,13 @@
         if (!txt[na] || !txt[nc]) add(s11, 'warn', txt[na] ? na : nc, `Manca ${txt[na] ? nc : na}: Geo-IT3D usa i punti di misura solo se ci sono entrambi i file.`, X);
         const rd = n => { if (!txt[n]) return null; const p = parseCSV(txt[n].text.replace(/^\ufeff/, ''), ','), H = (p.rows[0] || []).map(h => h.trim()); return { H, rows: p.rows.slice(1).filter(r => !(r.length === 1 && r[0] === '')).map((r, i) => { const o = { _line: p.lines[i + 1] }; H.forEach((h, k) => o[h] = r[k]); return o; }) }; };
         const ta = rd(na), tc = rd(nc);
-        for (const [n, t] of [[na, ta], [nc, tc]]) { if (!t) continue; const miss = OPTIONAL[n].filter(c => !t.H.includes(c)); if (miss.length) add(s11, 'warn', n, `Colonne mancanti: ${miss.join(', ')}. Geo-IT3D si fermerebbe leggendo i punti.`, BL); }
+        for (const [n, t] of [[na, ta], [nc, tc]]) { if (!t) continue; const miss = OPTIONAL[n].filter(c => !t.H.includes(c)); if (miss.length) add(s11, 'warn', n, `${miss.length === 1 ? 'Manca la colonna' : `Mancano ${miss.length} colonne:`} ${miss.map(c => `'${c}'`).join(', ')}. Geo-IT3D si fermerebbe leggendo i punti.`, Object.assign({ how: 'Aggiungi le colonne con i nomi scritti esattamente così nella prima riga.' }, BL)); }
         if (ta && tc && tc.H.includes('elm_number') && ta.H.includes('elm_number')) {
           const have = new Set(ta.rows.map(o => o.id + '|' + o.elm_number));
           const orphan = tc.rows.filter(o => !have.has(o.id + '|' + o.elm_number));
-          if (orphan.length) add(s11, 'warn', nc, `${orphan.length} punti senza valori in ${na} (${list(orphan.map(o => o.id + ' n. ' + o.elm_number))}): Geo-IT3D si fermerebbe.`, Object.assign({ ids: [...new Set(orphan.map(o => o.id))] }, BL));
+          if (orphan.length) add(s11, 'warn', nc, `${PL(orphan.length, 'Un punto di misura non ha', 'punti di misura non hanno')} i valori in ${na}: ${list(orphan.map(o => o.id + ' n. ' + o.elm_number))}. Geo-IT3D si fermerebbe.`, Object.assign({ how: `Aggiungi in ${na} una riga con lo stesso id e lo stesso elm_number, oppure togli il punto da questo file.`, ids: [...new Set(orphan.map(o => o.id))] }, BL));
           const badXYZ = tc.rows.filter(o => ['elm_longitude', 'elm_latitude', 'elm_depth'].some(c => !num(o[c] || '')));
-          if (badXYZ.length) add(s11, 'warn', nc, `${badXYZ.length} punti con coordinate non numeriche o vuote (righe ${rowsTxt(badXYZ.map(o => o._line))}): Geo-IT3D si fermerebbe.`, BL);
+          if (badXYZ.length) add(s11, 'warn', nc, `${PL(badXYZ.length, 'Un punto di misura ha', 'punti di misura hanno')} coordinate vuote o non numeriche (${badXYZ.length === 1 ? 'riga' : 'righe'} ${rowsTxt(badXYZ.map(o => o._line))}): Geo-IT3D si fermerebbe.`, Object.assign({ how: 'Compila elm_longitude, elm_latitude ed elm_depth con numeri, con il punto per i decimali.' }, BL));
           const unk = [...new Set(tc.rows.concat(ta.rows).map(o => o.id).filter(v => unt && !unt.has(v)))];
           if (unk.length) add(s11, 'warn', na, `ID di unità che non esistono in main_unit_attributes.csv: ${list(unk)}. Quei punti non verrebbero mostrati.`, X);
           if (!orphan.length && !badXYZ.length) add(s11, 'ok', nc, `${tc.rows.length} punti di misura leggibili`, X);
@@ -601,7 +664,7 @@
     }
 
     // a ogni problema il punto delle linee guida "Struttura della Banca Dati nazionale dei modelli geologici 3D"
-    for (const s of R.sections) for (const i of s.items) if (i.level !== 'ok') { const r = guideRef(s.id, i.file, i.msg); if (r) i.ref = r; }
+    for (const s of R.sections) for (const i of s.items) if (i.level !== 'ok') { const r = guideRef(s.id, i.file, i.msg, i.how); if (r) i.ref = r; }
 
     R.verdict = !REQUIRED.every(r => byName[r]) || R.stats.err ? 'err' : (R.stats.warn ? 'warn' : 'ok');
     R.names = byName;
@@ -622,6 +685,8 @@
       if (n.endsWith('.csv')) {
         const sepFix = all.find(i => i.fix.sep && i.fix.sep[0] === n);
         if (sepFix) { const p = parseCSV(t, sepFix.fix.sep[1]); t = p.rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; ch.push('separatore virgola'); }
+        const hd = all.find(i => i.fix.hdr && i.fix.hdr[0] === n);
+        if (hd) { const [rows, did] = applyHeader(n, parseCSV(t, ',').rows, hd.fix.hdr[1]); if (did.length) t = rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; if (did.length) ch.push('intestazione: ' + did.join(', ')); }
         const fu = all.filter(i => i.fix.fillUom && i.fix.fillUom[0] === n);
         if (fu.length) { const p = parseCSV(t, ','), H = p.rows[0]; fu.forEach(i => { const k = H.indexOf(i.fix.fillUom[1]); p.rows.slice(1).forEach(r => { if (r.length > k && !(r[k] || '').trim()) r[k] = i.fix.fillUom[2]; }); }); t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('unità di misura nelle colonne vuote'); }
         const rp = all.filter(i => i.fix.replace && i.fix.replace[0] === n);

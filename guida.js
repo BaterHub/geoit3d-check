@@ -75,10 +75,12 @@
         ['#askDemo', 'Vuoi vedere un esempio?', 'Se non hai ancora un pacchetto, fai verificare un modello di test con errori voluti: vedi subito come funzionano verifica, correzioni e anteprima 3D.'],
         ['#demoNote', 'Stai guardando l\'esempio', 'È un modello di test con errori voluti. Quando vuoi, carichi il tuo modello da qui.'],
         ['#vhead', 'L\'esito', 'Il pacchetto è conforme quando non ha errori; gli avvisi sono ammessi. Se Geo-IT3D non riuscirebbe a caricarlo, l\'esito lo dice anche quando il pacchetto è conforme alle regole del validatore.'],
-        ['#plan', 'Cosa fare adesso', 'Qui applichi le correzioni automatiche con un clic, scarichi lo ZIP corretto e vedi cosa va corretto a mano. Passa sopra un pulsante per sapere cosa fa.'],
+        ['#plan', 'Cosa fare adesso', 'Qui applichi con un clic le correzioni automatiche (formato dei file, intestazioni dei CSV, unità di misura, codici scritti male), scarichi lo ZIP corretto e vedi cosa va corretto a mano. Passa sopra un pulsante per sapere cosa fa.'],
         ['#filt', 'I problemi, uno per uno', 'Filtra per gravità e scegli se vederli per sezione o per oggetto. Ogni sezione rimanda al paragrafo delle linee guida.'],
+        ['#secs [data-nk]', 'Spunte e note', 'Sotto ogni problema da correggere a mano segni se l\'hai corretto e, con «Aggiungi una nota», scrivi un promemoria per te o per un collega.'],
+        ['#lista .li-sec', 'Le tue note, da scaricare', 'Tutto ciò che segni sotto i problemi compare qui da solo. Apri l\'elenco per rivederlo e scaricarlo in una tabella (.csv); le note finiscono anche nel log.'],
         ['#stage', 'L\'anteprima 3D', 'Clic sinistro: informazioni e problemi della geometria. Sinistro tenuto premuto: sposti il modello. Destro tenuto premuto: lo ruoti. Rotella: zoom.'],
-        ['#guida', 'Come si costruisce un modello', 'Se è il tuo primo modello, parti da qui: otto passi, dal modello concettuale alla consegna, con i rimandi al Quaderno 15, alle linee guida e al Glossario CARG.'],
+        ['#guida', 'Come si costruisce un modello', 'Se è il tuo primo modello, parti da qui: otto passi, dal modello concettuale alla consegna, con i rimandi al Quaderno 15, alle linee guida e al Glossario CARG. Al passo «Compila gli attributi» scarichi anche un template vuoto.'],
         ['#drop', 'Ora carica il tuo modello', 'Trascina qui la cartella o lo ZIP del tuo modello, oppure usa «Carica il modello»: in pochi secondi vedi cosa manca, cosa è sbagliato e come correggerlo.'],
         ['#helpBtn', 'Riapri la guida', 'La guida si riapre in qualsiasi momento con questo pulsante.']
       ]
@@ -89,7 +91,9 @@
         ['#stepper', 'A che punto sei', 'Tre passi: carica, correggi, scarica. Qui vedi quante correzioni sono automatiche e quante richiedono una tua decisione.'],
         ['#vhead', 'L\'esito del tuo modello', 'Il pacchetto è conforme quando non ha errori; gli avvisi sono ammessi.'],
         ['#plan', 'Cosa fare adesso', 'Prima applica le correzioni automatiche: si attiva lo ZIP corretto da scaricare. Poi correggi a mano ciò che richiede una tua decisione e aggiungi qui solo i file che hai cambiato.'],
-        ['#filt', 'Il dettaglio', 'Ogni voce dice dove è il problema e come correggerlo. Per un codice non valido puoi scegliere quello giusto da una lista. Sotto ogni problema segni se l\'hai corretto e scrivi una nota: il riepilogo le raccoglie e puoi scaricarle. Le voci «verifica aggiuntiva» sono controlli che il validatore ufficiale non fa.'],
+        ['#filt', 'Il dettaglio', 'Ogni voce dice dove è il problema e come correggerlo. Per un codice non valido puoi scegliere quello giusto da una lista. Le voci «verifica aggiuntiva» sono controlli che il validatore ufficiale non fa.'],
+        ['#secs [data-nk]', 'Spunte e note', 'Sotto ogni problema da correggere a mano segni se l\'hai corretto e, con «Aggiungi una nota», scrivi un promemoria per te o per un collega.'],
+        ['#lista .li-sec', 'Le tue note, da scaricare', 'Tutto ciò che segni sotto i problemi compare qui da solo. Apri l\'elenco per rivederlo e scaricarlo in una tabella (.csv); le note finiscono anche nel log.'],
         ['.cm', 'Colori e linee guida', 'Confronta i colori del pacchetto con quelli attesi dalle linee guida (età, litologia, tipo di faglia) o evidenzia in magenta le geometrie con il colore sbagliato.'],
         ['#dlRep', 'Il log', 'Il log riassume la verifica in un file di testo, da allegare alla consegna o da condividere.']
       ]
@@ -167,6 +171,8 @@
     const b = $('#helpBtn');
     // sul proprio modello la guida spiega l'esito; sull'esempio (o prima di caricare) fa il giro completo
     if (b) b.addEventListener('click', () => tour(!$('#esito').hidden && $('#demoNote').hidden ? 'esito' : 'intro', true));
+    // invito nella parte iniziale della pagina
+    const g = $('#tourBtn'); if (g) g.addEventListener('click', () => tour('intro', true));
     // prima visita: la guida parte da sola, se non c'è già altro in corso
     if (!store.get(TOURS.intro.key) && !location.hash.slice(1)) setTimeout(() => { if (!document.querySelector('.tour-scheda') && $('#esito').hidden) tour('intro'); }, 1200);
   }

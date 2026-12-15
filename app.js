@@ -184,10 +184,12 @@ function render() {
   const nBlock = all.filter(i => i.block && i.level !== 'ok').length;
   const V = { ok: ['Pronto per Geo-IT3D', 'Nessun errore e nessun avviso.', 'var(--ok)'], warn: ['Pronto, con avvisi', 'Nessun errore: gli avvisi sono ammessi, ma vale la pena leggerli.', 'var(--warn)'], err: [`${st.err} ${st.err === 1 ? 'errore' : 'errori'} da correggere`, '', 'var(--err)'] }[R.verdict];
   const nFix = all.filter(i => i.fix && i.level !== 'ok').length;
+  // nel verdetto si contano solo gli errori, così la somma torna con il numero scritto sopra
+  const nAuto = all.filter(i => i.fix && i.level === 'err').length, nMan = R.stats.err - nAuto;
   // da fare a mano: errori e blocchi di Geo-IT3D senza correzione automatica
   const manualItems = all.filter(i => i.level !== 'ok' && !i.fix && (i.level === 'err' || i.block));
   const warnLeft = all.filter(i => i.level === 'warn' && !i.fix && !i.block).length;
-  if (R.verdict === 'err') V[1] = nFix && manualItems.length ? `${nFix} ${nFix === 1 ? 'si corregge' : 'si correggono'} in automatico, ${manualItems.length} ${manualItems.length === 1 ? 'va corretto' : 'vanno corretti'} a mano.` : nFix ? `${nFix === 1 ? 'Si corregge' : 'Si correggono tutti'} in automatico: applica le correzioni.` : manualItems.length === 1 ? 'Va corretto a mano: qui sotto trovi cosa fare.' : 'Vanno corretti a mano: qui sotto trovi cosa fare per ciascuno.';
+  if (R.verdict === 'err') V[1] = nAuto && nMan ? `${nAuto} ${nAuto === 1 ? 'si corregge' : 'si correggono'} in automatico, ${nMan} ${nMan === 1 ? 'va corretto' : 'vanno corretti'} a mano.` : nFix ? `${nFix === 1 ? 'Si corregge' : 'Si correggono tutti'} in automatico: applica le correzioni.` : manualItems.length === 1 ? 'Va corretto a mano: qui sotto trovi cosa fare.' : 'Vanno corretti a mano: qui sotto trovi cosa fare per ciascuno.';
   else if (nBlock) { V[0] = 'Conforme al notebook, ma Geo-IT3D non lo caricherebbe'; V[1] = `${nBlock} ${nBlock === 1 ? 'problema blocca' : 'problemi bloccano'} il caricamento nel visualizzatore: li trovi in "Caricamento in Geo-IT3D".`; V[2] = 'var(--warn)'; }
   $('#vhead').style.setProperty('--c', V[2]);
   $('#vhead').innerHTML = `<p class="mute">${esc(name)} · ${state.input.length} file letti</p><h2>${esc(V[0])}</h2><p>${esc(V[1])}</p>`;
@@ -224,7 +226,7 @@ function planHTML(F, manualItems, warnLeft, nBlock, dl) {
   const ap = state.applied.filter(l => !F.log.includes(l)), out = [], short = s => s.length > 170 ? s.slice(0, 165).replace(/\s\S*$/, '') + '…' : s;
   const list = (a, n = 6) => `<ul>${a.slice(0, n).join('')}</ul>${a.length > n ? `<p>e altre ${a.length - n}.</p>` : ''}`;
   const ready = !manualItems.length && !F.log.length;
-  if (F.log.length) out.push(`<section style="--c:var(--accent)"><h4>Si corregge in automatico</h4><p>Correzioni sicure, che non cambiano il significato dei dati: formato dei file, codici scritti in modo diverso dalla codelist, unità di misura, intestazioni GOCAD.</p>${list(F.log.map(l => `<li>${esc(l)}</li>`))}<button class="btn main" type="button" id="applyFix" data-tip="Corregge la copia caricata qui e ripete la verifica. I tuoi file originali non cambiano.">Applica le correzioni e ricontrolla</button></section>`);
+  if (F.log.length) out.push(`<section style="--c:var(--accent)"><h4>Si corregge in automatico</h4><p>Correzioni sicure, che non cambiano il significato dei dati: formato dei file, intestazioni dei CSV, codici scritti in modo diverso dalla codelist, unità di misura, intestazioni GOCAD.</p>${list(F.log.map(l => `<li>${esc(l)}</li>`))}<button class="btn main" type="button" id="applyFix" data-tip="Corregge la copia caricata qui e ripete la verifica. I tuoi file originali non cambiano.">Applica le correzioni e ricontrolla</button></section>`);
   if (ap.length) out.push(`<section style="--c:var(--ok)"><h4><b>${ap.length}</b>Già corretto in automatico</h4><details><summary>Mostra le correzioni</summary>${list(ap.map(l => `<li>${esc(l)}</li>`), 99)}</details></section>`);
   out.push(`<section style="--c:var(${dl.on ? '--ok' : '--line'})"><h4>${ready ? (nBlock ? 'Quasi pronto' : 'Pronto per la consegna') : 'Scarica lo ZIP corretto'}</h4><p>${ready ? `Nessun errore da correggere. ${warnLeft ? `${warnLeft === 1 ? 'Resta 1 avviso: non impedisce' : `Restano ${warnLeft} avvisi: non impediscono`} la consegna, ma ${warnLeft === 1 ? 'leggilo' : 'leggili'}. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button>` : ''} Lo ZIP ha gli 11 file nella radice, come li vuole Geo-IT3D.`
     : dl.on ? `Le modifiche fatte qui non toccano i tuoi file originali: scarica lo ZIP per non perderle. ${manualItems.length === 1 ? 'Resta 1 problema' : `Restano ${manualItems.length} problemi`} da correggere a mano, quindi non è ancora da consegnare.` : esc(dl.tip)}</p><button class="btn${dl.on ? ' main' : ''}" type="button" id="dlFix" data-tip="${esc(dl.tip)}" ${dl.on ? '' : 'aria-disabled="true"'}>${ready ? 'Scarica lo ZIP pronto per Geo-IT3D' : 'Scarica lo ZIP corretto'}</button></section>`);
@@ -265,17 +267,22 @@ const pkgKey = n => slug(String(n).replace(/\.zip$/i, '').replace(/(_(corretto|g
 // chiave stabile anche se cambiano conteggi e numeri di riga: restano gli ID e le parole fra virgolette dei messaggi su una riga sola
 function itemKey(sid, i) {
   // la spiegazione è fissa per ogni tipo di problema: con l'oggetto (o la parola non ammessa) identifica la voce
-  if (i.how) return [sid, i.file || '', (/^((?:FLT|SRF|UNT)_\d{4}_\d{3}|[^\s:]+):\s/.exec(i.msg) || /^Riga \d+.*?'([^']+)'/.exec(i.msg) || [])[1] || '', i.how.replace(/\d+/g, '#')].join('|');
+  // nei CSV conta la colonna e, se il messaggio riguarda una riga sola, anche il suo oggetto
+  const col = /^(?:Non posso[^']*c|C)olonna '([^']+)'(?:, riga \d+ \((\w+)\))?/.exec(i.msg);
+  if (i.how) return [sid, i.file || '', col ? col.slice(1).filter(Boolean).join(' ') : (/^((?:FLT|SRF|UNT)_\d{4}_\d{3}|[^\s:]+):\s/.exec(i.msg) || /^Riga \d+.*?'([^']+)'/.exec(i.msg) || [])[1] || '', i.how.replace(/\d+/g, '#')].join('|');
   const m = i.msg.replace(/\([^)]*\)/g, ''), counted = /^(\d+|Un[ao]?|Più|Geo-IT3D)\b/.test(m);
   return [sid, i.file || '', (counted ? m.replace(/:.*$/, '').replace(/^\S+\s+\S+\s+\S+/, '') + (/(type|color|age|id|_uom)\w*/.exec(m) || [''])[0] : m).replace(/\b(?!(?:FLT|SRF|UNT)_)\d+(?![\w])/g, '#')].join('|');
 }
+// voci salvate quando i messaggi dei CSV erano scritti in un altro modo: non si riconoscono più e sembrerebbero risolte
+const VECCHIE = /^(codifica|struttura|numeri|booleani|id|codici|carg)\||^geoit3d\|[^|]*\.csv\|/;
+const msgFull = i => i.msg + (i.more ? ' ' + i.more.join('; ') + '.' : '');
 function syncLista(manual) {
   let name = pkgKey(state.name);
   // file sciolti, senza il nome di uno ZIP o di una cartella: il modello si riconosce dal descriptor
   if (name === 'pacchetto') try { const f = state.input.find(x => G.base(x.path) === 'descriptor.json'), j = JSON.parse(G.decode(f.bytes).text.replace(/^\ufeff/, '')); name += '_' + slug([j.code, j.name].filter(Boolean).join('_')); } catch (e) { /* descriptor assente o non leggibile */ }
   if (LISTA.name !== name || (state.demo && !state.touched)) {
     LISTA.name = name; LISTA.m = new Map(); LISTA.run = 0; LISTA.open = false;
-    if (!state.demo) try { JSON.parse(localStorage.getItem(listKey()) || '[]').forEach(v => LISTA.m.set(v.k, Object.assign(v, { run: -1 }))); } catch (e) { /* lista non leggibile o modalità privata */ }
+    if (!state.demo) try { JSON.parse(localStorage.getItem(listKey()) || '[]').filter(v => v.v === 2 || !VECCHIE.test(v.k)).forEach(v => LISTA.m.set(v.k, Object.assign(v, { run: -1 }))); } catch (e) { /* lista non leggibile o modalità privata */ }
   }
   LISTA.run++;
   LISTA.m.forEach(v => { v.now = false; });
@@ -284,11 +291,11 @@ function syncLista(manual) {
     if (i.level === 'ok' || i.fix) return;
     let k = itemKey(s.id, i); const n = used.get(k) || 0; used.set(k, n + 1); if (n) k += '#' + n; i.key = k;
     const v = LISTA.m.get(k);
-    if (v) Object.assign(v, { file: i.file || '', msg: i.msg, how: i.how || '', level: i.level, man: manual.includes(i), now: true });
+    if (v) Object.assign(v, { v: 2, file: i.file || '', msg: msgFull(i), how: i.how || '', level: i.level, man: manual.includes(i), now: true });
     else if (manual.includes(i)) addLista(i);
   }));
 }
-const addLista = i => LISTA.m.set(i.key, { k: i.key, file: i.file || '', msg: i.msg, how: i.how || '', level: i.level, man: i.level === 'err' || !!i.block, note: '', done: false, run: -1, now: true });
+const addLista = i => LISTA.m.set(i.key, { v: 2, k: i.key, file: i.file || '', msg: msgFull(i), how: i.how || '', level: i.level, man: i.level === 'err' || !!i.block, note: '', done: false, run: -1, now: true });
 function saveLista() {
   if (state.demo) return;
   const a = [...LISTA.m.values()].filter(v => v.note.trim() || v.done);
@@ -307,8 +314,8 @@ function renderLista() {
   if (!a.length) { box.innerHTML = ''; return; }
   const man = a.filter(v => v.man), ok = man.filter(v => listStato(v)[0] === 'ok').length, todo = man.length - ok, notes = a.filter(v => v.note.trim()).length;
   const sum = [man.length ? `${ok} di ${man.length} ${man.length === 1 ? 'corretto' : 'corretti'}` : '', notes ? `${notes} ${notes === 1 ? 'nota' : 'note'}` : 'nessuna nota'].filter(Boolean).join(' · ');
-  box.innerHTML = `<details class="sec pk li-sec" ${LISTA.open ? 'open' : ''}><summary><span class="dot ${todo ? 'err' : 'ok'}">${todo || ICON.ok}</span><div><h3>Riepilogo delle correzioni a mano e delle note</h3><span class="mute" id="listaSum">${sum}</span></div><span class="pk-open">Apri</span></summary>
-    <div class="pk-in"><p class="mute">Si compila da solo. Sotto ogni problema, più in basso, puoi segnare che l'hai corretto e scrivere una nota: qui li ritrovi insieme. Quando aggiungi i file modificati, i problemi che non ci sono più diventano «risolti». ${state.demo ? 'Questo è l\'esempio: spunte e note non vengono conservate.' : 'Spunte e note restano salvate in questo browser e non vengono inviate a nessuno.'}</p>
+  box.innerHTML = `<details class="sec pk li-sec" ${LISTA.open ? 'open' : ''}><summary><span class="dot ${todo ? 'err' : 'ok'}">${todo || ICON.ok}</span><div><h3>Le tue note e correzioni, da scaricare</h3><span class="mute">Le note si scrivono più in basso, sotto ogni problema: qui le ritrovi tutte insieme. <b id="listaSum">${sum}</b></span></div><span class="pk-open">Apri</span></summary>
+    <div class="pk-in"><p class="mute">Questo elenco si compila da solo. Per scrivere una nota o segnare una correzione, premi «Vai al problema» nell'elenco qui sotto: spunta e nota sono sotto il messaggio. Quando aggiungi i file modificati, i problemi che non ci sono più diventano «risolti». ${state.demo ? 'Questo è l\'esempio: spunte e note non vengono conservate.' : 'Spunte e note restano salvate in questo browser e non vengono inviate a nessuno.'}</p>
     <ul class="li-list">${a.map(v => { const s = listStato(v); return `<li class="${v.now ? '' : 'gone'}"><span class="li-st ${s[0]}">${s[1]}</span><div>${v.file ? `<span class="f">${esc(v.file)}</span> ` : ''}<span class="li-msg">${esc(v.msg)}</span>${v.note.trim() ? `<div class="li-note">${esc(v.note.trim())}</div>` : ''}</div>${v.now ? `<button class="lnk" type="button" data-goitem="${esc(v.k)}">Vai al problema</button>` : ''}</li>`; }).join('')}</ul>
     <p class="pk-act"><button class="btn sm" type="button" id="listaCsv" data-tip="Una tabella da aprire in Excel o da mandare a un collega: stato, file, problema, come si corregge e nota. Spunte e note finiscono anche nel log.">Scarica il riepilogo (.csv)</button><button class="lnk" type="button" id="listaClear">Cancella note e spunte</button></p></div></details>`;
 }
@@ -387,7 +394,7 @@ function renderPkg() {
     return `<tr><td>${esc(f.path)}</td><td>${size(f.bytes.length)}</td><td><span class="st ${st[0]}">${st[1]}</span></td><td><span class="pk-row">${ren}<button class="btn sm" type="button" data-del="${i}" aria-label="Togli ${esc(f.path)}">Togli</button></span></td></tr>`;
   }).join('');
   const n = missing.length;
-  $('#pkg').innerHTML = `<details class="sec pk" ${n ? 'open' : ''}><summary><span class="dot ${n ? 'err' : 'ok'}">${n ? ICON.err : ICON.ok}</span><div><h3>${n ? `${n === 1 ? 'Manca 1 file' : `Mancano ${n} file`} su ${G.REQUIRED.length}` : `File del pacchetto: tutti gli ${G.REQUIRED.length} presenti`}</h3><span class="mute">${input.length} file caricati${others.length ? `, ${others.length} non previsti` : ''}. Puoi aggiungere, rinominare o togliere file: la verifica riparte da sola.</span></div><span class="pk-open">${n ? '' : 'Rivedi'}</span></summary>
+  $('#pkg').innerHTML = `<details class="sec pk" ${n ? 'open' : ''}><summary><span class="dot ${n ? 'err' : 'ok'}">${n ? ICON.err : ICON.ok}</span><div><h3>File del pacchetto necessari: ${n ? `${n === 1 ? 'ne manca 1' : `ne mancano ${n}`} su ${G.REQUIRED.length}` : `tutti gli ${G.REQUIRED.length} presenti`}</h3><span class="mute">${input.length} file caricati${others.length ? `, ${others.length} ${others.length === 1 ? 'non previsto' : 'non previsti'}` : ''}. Puoi aggiungere, rinominare o togliere file: la verifica riparte da sola.</span></div><span class="pk-open">${n ? '' : 'Rivedi'}</span></summary>
     <div class="pk-in">${n ? `<ul class="items pk-miss">${miss}</ul>` : ''}
     <h4>File caricati</h4>
     <div class="tbl pk-tbl"><table><thead><tr><th>File</th><th>Dimensione</th><th>Stato</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -713,12 +720,9 @@ $('#ex').addEventListener('input', e => { $('#exv').textContent = e.target.value
 $('#reset3d').addEventListener('click', () => V3 && V3.home());
 $('#wire').addEventListener('change', e => wires(e.target.checked));
 
-/* ---------- modelli di file ---------- */
+/* ---------- template vuoto e versione offline ---------- */
 {
-  const T = G.templates(), C = { 'main_fault_attributes.csv': 'var(--carg-0)', 'main_fault_derived_attributes.csv': 'var(--carg-0)', 'main_fault_kinematics_attributes.csv': 'var(--carg-0)', 'main_horizon_attributes.csv': 'var(--carg-2)', 'main_horizon_derived_attributes.csv': 'var(--carg-2)', 'main_unit_attributes.csv': 'var(--carg-3)', 'descriptor.json': 'var(--carg-4)' };
-  const D2 = { 'main_fault_attributes.csv': 'Una riga per faglia: nome, tipo, colore, metodi, attiva/sismogenetica/capace.', 'main_fault_derived_attributes.csv': 'Giacitura media delle faglie, interi in gradi (deg).', 'main_fault_kinematics_attributes.csv': 'Rigetti decimali in mm, rake e pitch interi in gradi.', 'main_horizon_attributes.csv': 'Una riga per superficie: contatto, colore, età, unità sopra e sotto.', 'main_horizon_derived_attributes.csv': 'Giacitura media delle superfici, interi in gradi (deg).', 'main_unit_attributes.csv': 'Una riga per unità: tipo, litologie, colore, superfici di tetto e letto, età, evento.', 'descriptor.json': 'Metadati del modello. meta_url resta null, le date in ISO 8601.' };
-  $('#tpl').innerHTML = Object.keys(T).map(n => { const cols = G.CSV[n] ? G.CSV[n].cols : Object.keys(G.DESCRIPTOR); return `<div class="card" style="--c:${C[n]}"><div class="thumb"></div><div class="in"><h3 style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15.5px;font-weight:600;overflow-wrap:anywhere">${esc(n)}</h3><p>${esc(D2[n])}</p><div class="cols">${cols.map(c => `<code>${esc(c)}</code>`).join('')}</div><div class="act"><button class="btn" type="button" data-cp="${esc(n)}">Copia ${n.endsWith('.csv') ? "l'intestazione" : 'il modello'}</button></div></div></div>`; }).join('');
-  $('#tpl').addEventListener('click', e => { const b = e.target.closest('[data-cp]'); if (b) { const t = T[b.dataset.cp]; (navigator.clipboard ? navigator.clipboard.writeText(t.trim()) : Promise.reject()).then(() => toast('Copiato'), () => toast('Copia non riuscita')); } });
+  const T = G.templates();
   // versione offline: lo zip si costruisce dai file della pagina stessa, così è sempre aggiornato
   const APP_FILES = ['index.html', 'app.js', 'engine.js', 'example.js', 'data/domains.js', 'data/carg.js', 'data/glossario.js', 'guida.js', 'img/geoit3d.svg', 'img/carg.svg', 'img/ispra.svg','vendor/jszip.min.js', 'vendor/three.min.js', 'vendor/OrbitControls.js', 'fonts/TitilliumWeb-Regular.woff2', 'fonts/TitilliumWeb-SemiBold.woff2', 'fonts/TitilliumWeb-Bold.woff2', 'fonts/OFL.txt'];
   if (location.protocol === 'file:') { const o = $('#offline'); if (o) o.hidden = true; const l = document.querySelector('footer .offl'); if (l) l.hidden = true; }
