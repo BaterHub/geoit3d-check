@@ -179,11 +179,21 @@ section.band{padding:clamp(28px,4vw,52px) 0}
 .items .tag.blk{border-color:var(--warn);color:var(--warn)}
 .items .lgref{display:block;margin-top:4px;font-size:12.5px;color:var(--mute)}
 .items .lgref a{font-weight:600}
-.items li.ref{background:var(--panel);margin:0 -16px;padding:8px 16px;border-top:0}
-.items li.ref div{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;font-size:13.5px}
-.items li.ref .ex{display:inline-flex;gap:6px;align-items:baseline}
-.items li.ref .ok,.items li.ref .ko{font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
-.items li.ref .ok{color:var(--ok)}.items li.ref .ko{color:var(--err)}
+.how{margin-top:5px;font-size:14px;color:var(--mute)}.how b{color:var(--ink);font-weight:600}.how b::after{content:":"}
+.items .more-l{margin:4px 0 0;padding-left:18px;display:grid;gap:2px}.items .more-l li{display:list-item;padding:0;border:0}
+.li-sec{margin-top:12px}.li-sec[open] .pk-open{visibility:hidden}
+.nota{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;margin-top:8px}.nota .lnk{margin:0;padding:0;font-size:14px;min-height:32px}
+.n-chk{display:inline-flex;align-items:center;gap:8px;min-height:32px;font-size:14px;cursor:pointer}.n-chk input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.n-box{flex:1 1 100%}.n-box textarea{display:block;width:100%;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:14.5px;resize:vertical;field-sizing:content;min-height:40px}.n-box small{display:block;margin-top:3px}
+.items li.flash{animation:flash 1.8s ease-out;border-radius:8px}
+.li-list{list-style:none;margin:10px 0;padding:0}.li-list>li{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:4px 16px;padding:10px 0;border-top:1px solid var(--line);font-size:14.5px}
+.li-list .f{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;color:var(--mute);margin-right:6px}.li-list .lnk{margin:0;padding:0;font-size:14px;min-height:0;align-self:start;justify-self:start}
+.li-note{margin-top:5px;padding-left:10px;border-left:3px solid var(--accent);white-space:pre-wrap;overflow-wrap:anywhere}
+.li-st{font-size:13px;font-weight:600;color:var(--mute);line-height:1.4}.li-st.ok{color:var(--ok)}.li-st.warn{color:var(--warn)}.li-list .gone .li-msg{text-decoration:line-through;color:var(--mute)}
+@media(max-width:700px){.li-list>li{grid-template-columns:minmax(0,1fr)}}
+.items li.ref summary{cursor:pointer;font-size:14px;color:var(--accent-ink)}.items li.ref p{margin:6px 0 8px;font-size:13.5px}
+.items li.ref .exs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}.items li.ref .exs>div{min-width:0}.items li.ref .exs b{font-size:13.5px;font-weight:600}
+.items li.ref pre{margin:4px 0 0;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .cpick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;margin-top:8px;max-width:560px}
 .cpick label{display:flex;gap:8px;align-items:center}
 .cpick input{flex:1;font:inherit;font-size:14px;min-height:36px;padding:0 12px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:var(--pill);background:var(--bg);color:var(--ink)}
@@ -441,6 +451,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
     </div>
     <div class="pkgwrap" id="pkgWrap"><div id="pkg"></div><div id="pkgProg"></div></div>
     <input type="file" id="inAdd" multiple hidden>
+    <div id="lista"></div>
     <h3 style="margin-top:30px">Riepilogo per file</h3>
     <div class="mx" id="matrix"></div>
     <div class="filters" id="filt"></div>

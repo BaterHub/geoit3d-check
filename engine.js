@@ -101,11 +101,19 @@
       if (s.startsWith('GOCAD')) sec = 'header'; else if (sw(s, KW.coord)) sec = 'coord'; else if (sw(s, KW.conn)) sec = 'conn'; else if (s.startsWith('END')) sec = null;
       const w = s.split(/\s+/)[0];
       const allowed = sec === 'header' ? KW.header : sec === 'coord' ? KW.coord : sec === 'conn' ? KW.conn : null;
-      const where = { header: "nell'intestazione", coord: 'tra le coordinate', conn: 'nella connettività' }[sec];
-      if (allowed && !sw(s, allowed)) { const k = sec + w; if (!seen.has(k)) { seen.add(k); errs.push({ w, line: n + 1, msg: `Parola chiave non valida ${where}: '${w}'` }); } }
-      if (!sw(s, KW.header.concat(KW.coord, KW.conn, KW.special)) && !sw(s, ['*', 'PROPERTY', 'SOLID']) && !seen.has('?' + w) && !(allowed && seen.has(sec + w))) { seen.add('?' + w); errs.push({ w, line: n + 1, msg: `Parola chiave sconosciuta: '${w}'` }); }
+      const where = { header: "nell'intestazione dell'oggetto", coord: 'fra i vertici (VRTX)', conn: 'fra i triangoli (TRGL)' }[sec];
+      if (allowed && !sw(s, allowed)) { const k = sec + w; if (!seen.has(k)) { seen.add(k); errs.push({ w, line: n + 1, msg: `la riga comincia con '${w}', che non è ammesso ${where}` }); } }
+      if (!sw(s, KW.header.concat(KW.coord, KW.conn, KW.special)) && !sw(s, ['*', 'PROPERTY', 'SOLID']) && !seen.has('?' + w) && !(allowed && seen.has(sec + w))) { seen.add('?' + w); errs.push({ w, line: n + 1, msg: `la riga comincia con '${w}', che non fa parte del formato TSurf previsto` }); }
     }
     return errs;
+  }
+
+  // come rimediare a una riga non ammessa in un file .ts
+  function keywordHelp(w, line) {
+    if (/^P?ATOM$/.test(w)) return 'ATOM richiama un vertice già scritto in un altro punto del file. Va sostituita con una riga VRTX con le stesse coordinate.';
+    if (/^(BSTONE|BORDER)$/.test(w)) return `${w} descrive il bordo della superficie: non serve per la consegna. Cancella tutte le righe che cominciano con ${w}.`;
+    if (/^(ILINE|PLINE|SEG)$/.test(w)) return 'Sono righe di una polilinea (PLine), non di una superficie: esporta l\'oggetto come superficie TSurf.';
+    return `Apri il file con un editor di testo e vai alla riga ${line}. Se è una riga in più aggiunta dal software, cancellala; altrimenti esporta di nuovo la superficie come GOCAD TSurf in formato testo, senza proprietà aggiuntive.`;
   }
 
   /* ---------- verifica ---------- */
@@ -321,28 +329,28 @@
     const cms = new Set(); Object.values(T).forEach(t => t.rows.forEach(o => { if (!isNA(o.code_model)) cms.add(o.code_model.trim()); }));
 
     /* 8. GOCAD */
-    const s8 = sec('gocad', 'Geometrie GOCAD', 'Sintassi e parole chiave TSurf, mesh coerenti, nomi degli oggetti uguali agli ID dei CSV.');
+    const s8 = sec('gocad', 'Geometrie GOCAD', 'Come sono scritti i file .ts: righe ammesse, vertici e triangoli completi, nomi uguali agli ID dei CSV.');
     const bbox = {};
     for (const n of ['dem.ts', 'faults.ts', 'horizons.ts', 'units.ts']) {
       if (!txt[n]) continue;
       const text = txt[n].text, objs = parseTS(text); let e = 0;
-      if (!objs.length) { add(s8, 'err', n, "Nessun oggetto GOCAD con 'name:' trovato."); continue; }
-      for (const k of checkKeywords(text).slice(0, 20)) { e++; add(s8, 'err', n, `${k.msg} (riga ${k.line}).`); }
+      if (!objs.length) { add(s8, 'err', n, "Non trovo nessuna geometria: nessun oggetto ha la riga 'name:'.", { how: `Ogni geometria comincia con la riga 'GOCAD TSurf 1' e ha nell'intestazione il suo nome${GOCAD[n] ? `, per esempio 'name:${GOCAD[n].pfx}_0001_001'` : ", nella riga 'name:'"}. Se il file è vuoto o binario, esporta di nuovo in formato GOCAD TSurf di testo.` }); continue; }
+      for (const k of checkKeywords(text).slice(0, 20)) { e++; add(s8, 'err', n, `Riga ${k.line}: ${k.msg}.`, Object.assign({ how: keywordHelp(k.w, k.line) }, /^P?ATOM$/.test(k.w) ? { fix: { tsatom: n } } : {})); }
       let nv = 0, nt = 0; const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
       for (const o of objs) {
         nv += o.ids.length; nt += o.tri.length;
-        if (o.bad.length) { e++; add(s8, 'err', n, `${o.name}: ${o.bad.length} righe di vertici o triangoli non leggibili (righe ${rowsTxt(o.bad)}).`); }
-        if (!o.ids.length) { e++; add(s8, 'err', n, `${o.name}: nessun vertice definito.`); continue; }
-        if (!o.tri.length && !o.tet.length) { e++; add(s8, 'err', n, `${o.name}: nessun triangolo o tetraedro definito.`); }
+        if (o.bad.length) { e++; add(s8, 'err', n, `${o.name}: ${o.bad.length === 1 ? 'una riga di vertici o triangoli non si legge (riga' : `${o.bad.length} righe di vertici o triangoli non si leggono (righe`} ${rowsTxt(o.bad)}).`, { how: "Un vertice si scrive 'VRTX numero X Y Z', un triangolo 'TRGL a b c'. In quelle righe cerca un numero mancante, una lettera o la virgola al posto del punto decimale." }); }
+        if (!o.ids.length) { e++; add(s8, 'err', n, `${o.name}: l'oggetto è vuoto, non ha vertici.`, { how: 'Esporta di nuovo questa superficie. Se non serve, toglila dal file e togli la sua riga dal CSV.' }); continue; }
+        if (!o.tri.length && !o.tet.length) { e++; add(s8, 'err', n, `${o.name}: ci sono i vertici ma nessun triangolo, quindi non è una superficie.`, { how: 'Di solito è stata esportata una nuvola di punti o una linea: esporta la superficie triangolata (TSurf).' }); }
         const ids = new Map(o.ids.map((id, k) => [id, k]));
         const miss = o.tri.filter(t => !t.every(v => ids.has(v))), degen = o.tri.filter(t => t[0] === t[1] || t[0] === t[2] || t[1] === t[2]);
         const tmiss = o.tet.filter(t => !t.every(v => ids.has(v))), tdeg = o.tet.filter(t => new Set(t).size < 4);
-        if (miss.length) { e++; add(s8, 'err', n, `${o.name}: ${miss.length} triangoli usano vertici inesistenti (es. ${miss.slice(0, 3).map(t => '(' + t.join(', ') + ')').join(', ')}).`); }
-        if (degen.length) { e++; add(s8, 'err', n, `${o.name}: ${degen.length} triangoli con vertici ripetuti (es. ${degen.slice(0, 3).map(t => '(' + t.join(', ') + ')').join(', ')}).`); }
-        if (tmiss.length) { e++; add(s8, 'err', n, `${o.name}: ${tmiss.length} tetraedri usano vertici inesistenti.`); }
-        if (tdeg.length) { e++; add(s8, 'err', n, `${o.name}: ${tdeg.length} tetraedri con vertici ripetuti.`); }
+        if (miss.length) { e++; add(s8, 'err', n, `${o.name}: ${miss.length === 1 ? 'un triangolo richiama' : `${miss.length} triangoli richiamano`} vertici che non esistono (es. ${miss.slice(0, 3).map(t => 'TRGL ' + t.join(' ')).join(', ')}).`, { how: 'I tre numeri dopo TRGL devono essere numeri di vertici (VRTX) dello stesso oggetto. Di solito il file è stato tagliato o unito a mano: esporta di nuovo la superficie.' }); }
+        if (degen.length) { e++; add(s8, 'err', n, `${o.name}: ${degen.length === 1 ? 'un triangolo usa' : `${degen.length} triangoli usano`} due volte lo stesso vertice, quindi ${degen.length === 1 ? 'ha' : 'hanno'} area nulla (es. ${degen.slice(0, 3).map(t => 'TRGL ' + t.join(' ')).join(', ')}).`, { how: 'Cancella quelle righe TRGL: non disegnano niente, quindi la superficie non cambia. In alternativa usa la pulizia della mesh del software di modellazione.' }); }
+        if (tmiss.length) { e++; add(s8, 'err', n, `${o.name}: ${tmiss.length} tetraedri richiamano vertici che non esistono.`, { how: 'I quattro numeri dopo TETRA devono essere numeri di vertici (VRTX) dello stesso oggetto: esporta di nuovo il volume.' }); }
+        if (tdeg.length) { e++; add(s8, 'err', n, `${o.name}: ${tdeg.length} tetraedri usano due volte lo stesso vertice, quindi hanno volume nullo.`, { how: 'Cancella quelle righe TETRA o usa la pulizia della mesh del software di modellazione.' }); }
         const zs = new Set(); for (let k = 2; k < o.xyz.length && zs.size < 4; k += 3) zs.add(o.xyz[k]);
-        if (zs.size < 4) add(s8, 'warn', n, `${o.name}: meno di 4 quote diverse, la geometria potrebbe non essere valida.`);
+        if (zs.size < 4) add(s8, 'warn', n, `${o.name}: i vertici hanno meno di 4 quote diverse, la superficie sembra piatta.`, { how: 'Se è davvero orizzontale non fare niente. Altrimenti controlla che le quote (Z) siano state esportate.' });
         for (let k = 0; k < o.xyz.length; k += 3) { for (let a = 0; a < 3; a++) { const v = o.xyz[k + a]; if (v < bb[a]) bb[a] = v; if (v > bb[a + 3]) bb[a + 3] = v; } }
         const idx = []; for (const t of o.tri) if (t.every(v => ids.has(v)) && !(t[0] === t[1] || t[0] === t[2] || t[1] === t[2])) idx.push(ids.get(t[0]), ids.get(t[1]), ids.get(t[2]));
         R.surfaces.push({ file: n, name: o.name, xyz: o.xyz, idx });
@@ -351,15 +359,15 @@
       const sp = GOCAD[n];
       if (sp) {
         const re = new RegExp('^' + sp.pfx + '_\\d{4}_\\d{3}$'), names = objs.map(o => o.name);
-        const badN = names.filter(x => !re.test(x)); if (badN.length) { e++; add(s8, 'err', n, `${badN.length} nomi di oggetto con formato non valido, atteso ${sp.pfx}_XXXX_XXX (${list(badN)}).`); }
+        const badN = names.filter(x => !re.test(x)); if (badN.length) { e++; add(s8, 'err', n, `${badN.length === 1 ? 'Una geometria ha un nome che non segue' : `${badN.length} geometrie hanno un nome che non segue`} lo schema ${sp.pfx}_XXXX_XXX: ${list(badN)}.`, { how: `Il nome è nella riga 'name:' e deve essere uguale all'id del CSV: ${sp.pfx}, quattro cifre, tre cifre, per esempio 'name:${sp.pfx}_0001_001'. Cambialo nel software di modellazione o con un editor di testo.` }); }
         const seen = new Set(), dup = new Set(); names.forEach(x => seen.has(x) ? dup.add(x) : seen.add(x));
-        if (dup.size) { e++; add(s8, 'err', n, `Oggetti con lo stesso nome: ${list([...dup])}.`); }
+        if (dup.size) { e++; add(s8, 'err', n, `Più geometrie hanno lo stesso nome: ${list([...dup])}.`, { how: 'Ogni geometria deve avere un ID diverso. Se sono pezzi della stessa superficie uniscili in un solo oggetto; se sono superfici diverse dai a ciascuna il suo ID, anche nel CSV.' }); }
         const csvIds = T[sp.csv] ? new Set(T[sp.csv].rows.map(o => String(o[T[sp.csv].H[0]]))) : null;
         if (csvIds) {
           const good = new Set(names.filter(x => re.test(x)));
           const onlyG = [...good].filter(x => !csvIds.has(x)).sort(), onlyC = [...csvIds].filter(x => !good.has(x)).sort();
-          if (onlyG.length) { e++; add(s8, 'err', n, `${onlyG.length} ID presenti nel GOCAD ma non in ${sp.csv}: ${list(onlyG, 3)}.`); }
-          if (onlyC.length) add(s8, 'warn', n, `${onlyC.length} ID presenti in ${sp.csv} ma non nel GOCAD: ${list(onlyC, 3)}.`);
+          if (onlyG.length) { e++; add(s8, 'err', n, `${onlyG.length === 1 ? 'Una geometria non ha la sua riga' : `${onlyG.length} geometrie non hanno la loro riga`} in ${sp.csv}: ${list(onlyG, 3)}.`, { how: `Aggiungi a ${sp.csv} una riga con questo id e i suoi attributi. Se la riga c'è ma l'id è scritto in modo diverso, correggilo; se la geometria non serve, toglila da ${n}.`, ids: onlyG }); }
+          if (onlyC.length) add(s8, 'warn', n, `${onlyC.length === 1 ? `Una riga di ${sp.csv} non ha` : `${onlyC.length} righe di ${sp.csv} non hanno`} la geometria in ${n}: ${list(onlyC, 3)}.`, { how: `Esporta in ${n} anche queste geometrie, con il nome uguale all'id. Se ci sono già ma con un nome diverso, correggi il nome. Se non fanno parte del modello, togli le righe dal CSV.` });
         }
       }
       if (!e) add(s8, 'ok', n, `${objs.length} oggetti, ${nv.toLocaleString('it-IT')} vertici, ${nt.toLocaleString('it-IT')} triangoli`);
@@ -368,8 +376,8 @@
     if (bbox['dem.ts']) {
       const d = bbox['dem.ts'], w = Math.max(d[3] - d[0], d[4] - d[1]);
       for (const n of ['faults.ts', 'horizons.ts', 'units.ts']) { const b = bbox[n]; if (!b) continue;
-        if (b[0] > d[3] + w || b[3] < d[0] - w || b[1] > d[4] + w || b[4] < d[1] - w) add(s8, 'warn', n, `L'estensione in pianta è lontana da quella del DEM: controlla che i file usino lo stesso sistema di riferimento.`, { extra: true });
-        else if (b[5] > d[5] + (d[5] - d[2]) * 0.05 + 1) add(s8, 'warn', n, `Alcune superfici superano la quota massima del DEM di ${Math.round(b[5] - d[5])} m: verifica che siano tagliate dalla topografia.`, { extra: true }); }
+        if (b[0] > d[3] + w || b[3] < d[0] - w || b[1] > d[4] + w || b[4] < d[1] - w) add(s8, 'warn', n, `Le geometrie sono lontane dal DEM in pianta: probabilmente i due file hanno sistemi di riferimento diversi.`, { extra: true, how: 'Esporta dem.ts e questo file nello stesso sistema di riferimento, EPSG 6708 (RDN2008 / UTM 33N).' });
+        else if (b[5] > d[5] + (d[5] - d[2]) * 0.05 + 1) add(s8, 'warn', n, `Alcune geometrie arrivano ${Math.round(b[5] - d[5])} m più in alto del punto più alto del DEM.`, { extra: true, how: 'Taglia le superfici con la topografia nel software di modellazione.' }); }
     }
     R.bbox = bbox;
 
@@ -489,10 +497,10 @@
         if (!txt[n]) continue;
         const text = txt[n].text, lines = text.split('\n'), probs = [], parts = [], fixable = [];
         // il server apre il file in UTF-8 e riconosce un oggetto solo se la riga comincia con 'GOCAD TSurf'
-        if (txt[n].bom) { probs.push("il file comincia con il BOM: la riga 'GOCAD TSurf' non viene riconosciuta"); fixable.push(1); }
+        if (txt[n].bom) { probs.push("all'inizio del file c'è un carattere invisibile (BOM), che impedisce di riconoscere la riga 'GOCAD TSurf'"); fixable.push(1); }
         if (!txt[n].utf8) { probs.push('il file non è in UTF-8 (ci sono caratteri accentati in un\'altra codifica)'); fixable.push(1); }
-        if (/\r/.test(text)) { probs.push('fine riga CRLF: il nome dell\'oggetto verrebbe letto con un carattere in più'); fixable.push(1); }
-        if (/^\s*GOCAD\s+TSolid/m.test(text)) probs.push('oggetti GOCAD TSolid (tetraedri): Geo-IT3D legge solo superfici TSurf con TRGL');
+        if (/\r/.test(text)) { probs.push('le righe finiscono alla maniera di Windows (CRLF): il nome dell\'oggetto verrebbe letto con un carattere in più'); fixable.push(1); }
+        if (/^\s*GOCAD\s+TSolid/m.test(text)) probs.push('ci sono volumi TSolid (tetraedri): Geo-IT3D legge solo superfici TSurf, quindi esporta la superficie che racchiude il volume');
         const first = lines.map(l => l.trim()).find(s => s && !s.startsWith('#'));
         if (first && !/^GOCAD\s/.test(first)) probs.push(`la prima riga utile è '${first.slice(0, 30)}' invece di 'GOCAD TSurf 1'`);
         let obj = null, inH = false;
@@ -510,7 +518,7 @@
             // ogni riga dell'intestazione viene divisa in chiave:valore, anche le righe vuote e i commenti
             if (s === '' || (s.startsWith('#') && !s.includes(':'))) { probs.push(`riga ${k + 1}: ${s ? 'commento' : 'riga vuota'} dentro l'intestazione`); fixable.push(1); return; }
             const nc = (l.match(/:/g) || []).length;
-            if (nc !== 1) probs.push(`riga ${k + 1}: nell'intestazione ogni riga deve avere un solo ':' ('${s.slice(0, 40)}')`);
+            if (nc !== 1) probs.push(`riga ${k + 1}: nell'intestazione ogni riga deve essere 'chiave:valore', con un solo ':' (ora è '${s.slice(0, 40)}')`);
             else if (/^\s*name\s*:/.test(l) && l !== 'name:' + l.split(':')[1].trim()) { probs.push(`riga ${k + 1}: '${s}' ha spazi intorno al nome, che Geo-IT3D legge come parte dell'ID`); fixable.push(1); }
             return;
           }
@@ -522,12 +530,12 @@
         if (noHdr.length) probs.push(`${noHdr.length} oggetti senza blocco 'HEADER { … }' (es. riga ${noHdr[0].line})`);
         // ATOM: il lettore di Geo-IT3D non le registra come vertici e si ferma sui triangoli che le usano
         const atoms = objs.reduce((a, o) => a + o.atom, 0);
-        if (atoms) { probs.push(`${atoms} righe ATOM: Geo-IT3D non le sa leggere`); fixable.push(1); }
-        if (probs.length) add(s11, 'warn', n, `Il caricamento si fermerebbe: ${probs.slice(0, 4).join('; ')}${probs.length > 4 ? ` e altri ${probs.length - 4}` : ''}.`, fixable.length === probs.length ? Object.assign({ fix: { tshdr: n, tsatom: atoms ? n : null } }, BL) : BL);
+        if (atoms) { probs.push(atoms === 1 ? "c'è una riga ATOM, che non sa interpretare" : `ci sono ${atoms} righe ATOM, che non sa interpretare`); fixable.push(1); }
+        if (probs.length) add(s11, 'warn', n, probs.length === 1 ? `Geo-IT3D non riuscirebbe a leggere questo file: ${probs[0]}.` : `Geo-IT3D non riuscirebbe a leggere questo file, per ${probs.length} motivi:`, Object.assign(probs.length > 1 ? { more: probs.slice(0, 6).concat(probs.length > 6 ? [`e altri ${probs.length - 6}`] : []) } : {}, fixable.length === probs.length ? { fix: { tshdr: n, tsatom: atoms ? n : null } } : { how: "Correggi le righe indicate con un editor di testo, oppure esporta di nuovo il file. Un'intestazione corretta è: 'GOCAD TSurf 1', poi 'HEADER {', poi 'name:ID', poi '}', ognuno su una riga." }, BL));
         const noEnd = objs.filter(o => !o.end);
-        if (noEnd.length) add(s11, 'warn', n, `${noEnd.length} oggetti non finiscono con 'END' (es. quello che inizia alla riga ${noEnd[0].line}): Geo-IT3D li scarterebbe senza avvisare.`, BL);
+        if (noEnd.length) add(s11, 'warn', n, `${noEnd.length === 1 ? "Un oggetto non finisce con la riga 'END'" : `${noEnd.length} oggetti non finiscono con la riga 'END'`} (es. quello che inizia alla riga ${noEnd[0].line}): Geo-IT3D ${noEnd.length === 1 ? 'lo' : 'li'} scarterebbe senza avvisare.`, Object.assign({ how: "Dopo l'ultimo triangolo di ogni oggetto aggiungi una riga con scritto solo 'END'. Se mancano anche dei triangoli il file è stato tagliato: esportalo di nuovo." }, BL));
         const multi = objs.filter(o => o.tface > 1);
-        if (multi.length) parts.push(`${multi.length} oggetti hanno più blocchi TFACE: la vista 3D li mostra tutti, ma l'impronta sulla mappa, le quote minime e massime e le interrogazioni usano solo il primo`);
+        if (multi.length) parts.push(`${multi.length === 1 ? 'un oggetto è diviso' : `${multi.length} oggetti sono divisi`} in più parti (blocchi TFACE): la vista 3D le mostra tutte, ma l'impronta sulla mappa, le quote minime e massime e le interrogazioni usano solo la prima`);
         if (n === 'dem.ts' && objs.length > 1) parts.push(`ci sono ${objs.length} oggetti: Geo-IT3D usa solo il primo come topografia`);
         if (parts.length) add(s11, 'warn', n, parts.join('; ') + '.', X);
         if (!probs.length && !parts.length && !noEnd.length) add(s11, 'ok', n, 'Intestazioni GOCAD leggibili da Geo-IT3D', X);
@@ -550,9 +558,9 @@
             if (w < 1e-6) flat.push(s.name);
           }
         }
-        if (deg.length) add(s11, 'warn', n, `${deg.length} oggetti hanno coordinate che sembrano gradi (es. ${list(deg, 3)}): Geo-IT3D vuole metri in EPSG 6708 (RDN2008 / UTM 33N).`, BL);
-        if (out.length) add(s11, 'warn', n, `${out.length} oggetti escono dall'area di EPSG 6708 gestita da Geo-IT3D (es. ${list(out, 3)}): controlla il sistema di riferimento, deve essere EPSG 6708 anche se il foglio è in EPSG 6707.`, BL);
-        if (flat.length) add(s11, 'warn', n, `${flat.length} oggetti hanno tutti i vertici allineati in pianta (es. ${list(flat, 3)}), come una faglia verticale perfettamente piana: Geo-IT3D non riesce a calcolarne l'impronta e il caricamento si ferma. Basta uno scostamento minimo di un vertice.`, BL);
+        if (deg.length) add(s11, 'warn', n, `${deg.length} oggetti hanno coordinate che sembrano gradi (es. ${list(deg, 3)}), mentre Geo-IT3D vuole metri.`, Object.assign({ how: 'Riproietta il modello in EPSG 6708 (RDN2008 / UTM 33N) ed esporta di nuovo il file.' }, BL));
+        if (out.length) add(s11, 'warn', n, `${out.length} oggetti escono dall'area di EPSG 6708 gestita da Geo-IT3D (es. ${list(out, 3)}).`, Object.assign({ how: 'Controlla il sistema di riferimento: deve essere EPSG 6708 (RDN2008 / UTM 33N) anche se il foglio è in EPSG 6707 (UTM 32N).' }, BL));
+        if (flat.length) add(s11, 'warn', n, `${flat.length} oggetti hanno tutti i vertici allineati in pianta (es. ${list(flat, 3)}), come una faglia verticale perfettamente piana: Geo-IT3D non riesce a calcolarne l'impronta e il caricamento si ferma.`, Object.assign({ how: 'Basta spostare in pianta un vertice di ogni oggetto, anche di pochi centimetri.' }, BL));
         if (!deg.length && !out.length && !flat.length) add(s11, 'ok', n, 'Coordinate dentro l\'area di EPSG 6708, impronte in pianta calcolabili', X);
       }
       // codici: Geo-IT3D li cerca scritti esattamente come nella codelist (maiuscole, spazi, zeri)
@@ -663,7 +671,7 @@
   function report(R, meta) {
     const L = [], ico = { ok: '✅', warn: '⚠️', err: '❌' };
     L.push('GEO-IT3D MODEL CHECK - VERIFICA DEL PACCHETTO','='.repeat(60), `Pacchetto: ${meta.name}`, `Data: ${meta.date}`, `Esito: ${R.verdict === 'ok' ? 'PRONTO' : R.verdict === 'warn' ? 'PRONTO CON AVVISI' : 'DA CORREGGERE'}`, `Errori: ${R.stats.err}   Avvisi: ${R.stats.warn}   Verifiche superate: ${R.stats.ok}`, '');
-    for (const s of R.sections) { L.push('-'.repeat(60), s.title.toUpperCase(), '-'.repeat(60)); for (const i of s.items) L.push(`${ico[i.level]} ${i.file ? i.file + ': ' : ''}${i.msg}${i.extra ? ' [verifica aggiuntiva]' : ''}${i.block ? ' [blocca il caricamento in Geo-IT3D]' : ''}${i.ref ? `\n     Linee guida: ${i.ref}` : ''}`); L.push(''); }
+    for (const s of R.sections) { L.push('-'.repeat(60), s.title.toUpperCase(), '-'.repeat(60)); for (const i of s.items) L.push(`${ico[i.level]} ${i.file ? i.file + ': ' : ''}${i.msg}${i.extra ? ' [verifica aggiuntiva]' : ''}${i.block ? ' [blocca il caricamento in Geo-IT3D]' : ''}${i.more ? i.more.map(m => `\n     - ${m}`).join('') : ''}${i.how && !i.fix ? `\n     Come si corregge: ${i.how}` : ''}${i.ref ? `\n     Linee guida: ${i.ref}` : ''}`); L.push(''); }
     L.push('Le voci [verifica aggiuntiva] sono controlli che il validatore ufficiale check-GeoIT3D-model non fa: non cambiano l\'esito,',
       'ma segnalano problemi (colori, caricamento in Geo-IT3D) che altrimenti emergerebbero solo dopo la consegna.', '',
       'I riferimenti "Linee guida" rimandano a: Petricca P., D\'Ambrogi C., Congi M.P., Linee guida. Struttura della Banca Dati',

@@ -89,7 +89,7 @@
         ['#stepper', 'A che punto sei', 'Tre passi: carica, correggi, scarica. Qui vedi quante correzioni sono automatiche e quante richiedono una tua decisione.'],
         ['#vhead', 'L\'esito del tuo modello', 'Il pacchetto è conforme quando non ha errori; gli avvisi sono ammessi.'],
         ['#plan', 'Cosa fare adesso', 'Prima applica le correzioni automatiche: si attiva lo ZIP corretto da scaricare. Poi correggi a mano ciò che richiede una tua decisione e aggiungi qui solo i file che hai cambiato.'],
-        ['#filt', 'Il dettaglio', 'Ogni voce dice dove è il problema e come correggerlo. Per un codice non valido puoi scegliere quello giusto da una lista. Le voci «verifica aggiuntiva» sono controlli che il validatore ufficiale non fa.'],
+        ['#filt', 'Il dettaglio', 'Ogni voce dice dove è il problema e come correggerlo. Per un codice non valido puoi scegliere quello giusto da una lista. Sotto ogni problema segni se l\'hai corretto e scrivi una nota: il riepilogo le raccoglie e puoi scaricarle. Le voci «verifica aggiuntiva» sono controlli che il validatore ufficiale non fa.'],
         ['.cm', 'Colori e linee guida', 'Confronta i colori del pacchetto con quelli attesi dalle linee guida (età, litologia, tipo di faglia) o evidenzia in magenta le geometrie con il colore sbagliato.'],
         ['#dlRep', 'Il log', 'Il log riassume la verifica in un file di testo, da allegare alla consegna o da condividere.']
       ]

@@ -162,7 +162,7 @@ async function dropped(dt) {
 /* ---------- esito ---------- */
 const SEC_SHORT = { file: 'Presente', codifica: 'Codifica', struttura: 'Struttura', numeri: 'Numeri', booleani: 'Vero/falso', id: 'ID', codici: 'Codici', gocad: 'GOCAD', descriptor: 'Metadati', carg: 'Colori', geoit3d: 'Geo-IT3D' };
 const ICON = { ok: '✓', warn: '!', err: '✕' };
-// riferimenti alle linee guida ISPRA ed esempi giusto/sbagliato, mostrati in testa a ogni gruppo di controlli
+// riferimenti alle linee guida ISPRA ed esempi giusto/sbagliato, mostrati chiusi in fondo a ogni gruppo di controlli
 const REF = {
   file: ['§4.1 e §4.3', 'faults.ts, main_fault_attributes.csv', 'Faults.TS, faglie.ts, main_fault_attributes (1).csv'],
   codifica: ['§3.2', 'CSV UTF-8, fine riga LF', 'CSV salvato da Excel per Windows (BOM, CRLF)'],
@@ -171,7 +171,7 @@ const REF = {
   booleani: ['§3.2', 'TRUE, FALSE, ND', 'sì, 1, vero'],
   id: ['§3.4, Tabella 12', 'FLT_0001_001, SRF_0002_001, UNT_0003_001', 'FLT_1_1, F0001, srf_0001_001'],
   codici: ['§3.2, Tabelle 1–9', 'FAULT_N, PLI1, M003, SI-CL0100', 'normal fault, Pliocene, m003'],
-  gocad: ['§3.1', 'HEADER { · name:FLT_0001_001 · } · TFACE · VRTX · TRGL', 'ATOM, PATOM, name: FLT_0001_001 (con lo spazio)'],
+  gocad: ['§3.1', 'GOCAD TSurf 1\nHEADER {\nname:FLT_0001_001\n}\nTFACE\nVRTX 1 350000.0 4650000.0 -120.5\nVRTX 2 350100.0 4650000.0 -118.0\nVRTX 3 350000.0 4650100.0 -121.3\nTRGL 1 2 3\nEND', 'GOCAD TSurf 1\nHEADER {\nname: FLT_0001_001   ← spazio prima del nome\n}\nTFACE\nVRTX 1 350000,0 4650000,0 -120,5   ← virgola al posto del punto\nATOM 2 1   ← riga ATOM\nTRGL 1 2 9   ← il vertice 9 non esiste\n            ← manca END'],
   descriptor: ['§4.1.1', '"creation datetime": "2025-06-30T00:00:00", "meta_url": null', '"30/06/2025", "meta_url": ""'],
   carg: ['§3.2, Tabelle 2 e 5', 'FAULT_N → 100 (rosso) · PLI1 → 18 con color_tone 100', 'FAULT_N → 800 (blu) · color_tone 1'],
   geoit3d: ['§4.1', 'ZIP con gli 11 file nella radice', 'ZIP con dentro una cartella']
@@ -207,6 +207,7 @@ function render() {
   // matrice
   const cols = Object.keys(SEC_SHORT);
   $('#matrix').innerHTML = `<table><thead><tr><th>File</th>${cols.map(c => `<th>${SEC_SHORT[c]}</th>`).join('')}</tr></thead><tbody>${G.REQUIRED.map(f => `<tr><td>${esc(f)}</td>${cols.map(c => { const v = R.files[f] && R.files[f][c]; return `<td>${v ? `<a href="#s-${c}" data-open="${c}" aria-label="${SEC_SHORT[c]}: ${v === 'ok' ? 'superata' : v === 'warn' ? 'avvisi' : 'errori'}"><span class="dot ${v}">${ICON[v]}</span></a>` : '<span class="dot na">·</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  syncLista(manualItems); renderLista();
   renderPkg();
   renderSecs();
 }
@@ -229,7 +230,7 @@ function planHTML(F, manualItems, warnLeft, nBlock, dl) {
     : dl.on ? `Le modifiche fatte qui non toccano i tuoi file originali: scarica lo ZIP per non perderle. ${manualItems.length === 1 ? 'Resta 1 problema' : `Restano ${manualItems.length} problemi`} da correggere a mano, quindi non è ancora da consegnare.` : esc(dl.tip)}</p><button class="btn${dl.on ? ' main' : ''}" type="button" id="dlFix" data-tip="${esc(dl.tip)}" ${dl.on ? '' : 'aria-disabled="true"'}>${ready ? 'Scarica lo ZIP pronto per Geo-IT3D' : 'Scarica lo ZIP corretto'}</button></section>`);
   if (manualItems.length) {
     const picker = manualItems.some(i => i.bad);
-    out.push(`<section style="--c:var(--err)"><h4><b>${manualItems.length}</b>Da correggere a mano</h4><p>Richiedono una tua decisione: un codice da scegliere, un oggetto da aggiungere o rinominare, un valore che solo tu conosci.${picker ? ' Per i codici non validi puoi scegliere quello giusto anche qui, nella sezione Codici.' : ''}</p>${list(manualItems.map(i => `<li>${i.file ? `<b>${esc(i.file)}</b>: ` : ''}${esc(short(i.msg))}</li>`), 5)}<button class="lnk" type="button" data-goto="err">Vedi tutti, con il dettaglio di ciascuno</button>
+    out.push(`<section style="--c:var(--err)"><h4><b>${manualItems.length}</b>Da correggere a mano</h4><p>Richiedono una tua decisione: un codice da scegliere, un oggetto da aggiungere o rinominare, un valore che solo tu conosci.${picker ? ' Per i codici non validi puoi scegliere quello giusto anche qui, nella sezione Codici.' : ''}</p>${list(manualItems.map(i => `<li>${i.file ? `<b>${esc(i.file)}</b>: ` : ''}${esc(short(i.msg))}</li>`), 5)}<button class="lnk" type="button" data-goto="err">Vedi come correggerli, spuntali e prendi note</button>
       <p style="margin-top:10px">${dl.on ? 'Parti dai file dello ZIP corretto, che contengono già le correzioni automatiche. ' : ''}Quando hai finito aggiungi qui solo i file che hai cambiato: la verifica si ripete da sola.</p><button class="btn" type="button" id="reUp" data-tip="Ripete la verifica con i file che hai corretto a mano. I file singoli sostituiscono quelli con lo stesso nome; uno ZIP sostituisce tutto il pacchetto.">Aggiungi i file modificati a mano</button></section>`);
   }
   if (warnLeft && !ready) out.push(`<p class="mute" style="font-size:14px;margin:0">${warnLeft} ${warnLeft === 1 ? 'avviso da leggere: non impedisce' : 'avvisi da leggere: non impediscono'} la consegna. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button></p>`);
@@ -254,6 +255,104 @@ function planHTML(F, manualItems, warnLeft, nBlock, dl) {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
   addEventListener('scroll', hide, { passive: true });
 }
+
+/* ---------- lista delle correzioni, con note ---------- */
+// Spunte e note si scrivono sotto ogni problema; il riepilogo raccoglie da solo gli errori da correggere a mano e gli avvisi
+// con una nota o una spunta. A ogni nuova verifica i problemi spariti risultano risolti. Nel browser si salvano solo le voci con una nota o spuntate (mai quelle dell'esempio).
+const LISTA = { name: null, m: new Map(), run: 0, open: false };
+const listKey = () => 'gi3d-lista:' + LISTA.name;
+const pkgKey = n => slug(String(n).replace(/\.zip$/i, '').replace(/(_(corretto|geoit3d)|\s*\(\d+\))+$/i, ''));
+// chiave stabile anche se cambiano conteggi e numeri di riga: restano gli ID e le parole fra virgolette dei messaggi su una riga sola
+function itemKey(sid, i) {
+  // la spiegazione è fissa per ogni tipo di problema: con l'oggetto (o la parola non ammessa) identifica la voce
+  if (i.how) return [sid, i.file || '', (/^((?:FLT|SRF|UNT)_\d{4}_\d{3}|[^\s:]+):\s/.exec(i.msg) || /^Riga \d+.*?'([^']+)'/.exec(i.msg) || [])[1] || '', i.how.replace(/\d+/g, '#')].join('|');
+  const m = i.msg.replace(/\([^)]*\)/g, ''), counted = /^(\d+|Un[ao]?|Più|Geo-IT3D)\b/.test(m);
+  return [sid, i.file || '', (counted ? m.replace(/:.*$/, '').replace(/^\S+\s+\S+\s+\S+/, '') + (/(type|color|age|id|_uom)\w*/.exec(m) || [''])[0] : m).replace(/\b(?!(?:FLT|SRF|UNT)_)\d+(?![\w])/g, '#')].join('|');
+}
+function syncLista(manual) {
+  let name = pkgKey(state.name);
+  // file sciolti, senza il nome di uno ZIP o di una cartella: il modello si riconosce dal descriptor
+  if (name === 'pacchetto') try { const f = state.input.find(x => G.base(x.path) === 'descriptor.json'), j = JSON.parse(G.decode(f.bytes).text.replace(/^\ufeff/, '')); name += '_' + slug([j.code, j.name].filter(Boolean).join('_')); } catch (e) { /* descriptor assente o non leggibile */ }
+  if (LISTA.name !== name || (state.demo && !state.touched)) {
+    LISTA.name = name; LISTA.m = new Map(); LISTA.run = 0; LISTA.open = false;
+    if (!state.demo) try { JSON.parse(localStorage.getItem(listKey()) || '[]').forEach(v => LISTA.m.set(v.k, Object.assign(v, { run: -1 }))); } catch (e) { /* lista non leggibile o modalità privata */ }
+  }
+  LISTA.run++;
+  LISTA.m.forEach(v => { v.now = false; });
+  const used = new Map();
+  state.R.sections.forEach(s => s.items.forEach(i => {
+    if (i.level === 'ok' || i.fix) return;
+    let k = itemKey(s.id, i); const n = used.get(k) || 0; used.set(k, n + 1); if (n) k += '#' + n; i.key = k;
+    const v = LISTA.m.get(k);
+    if (v) Object.assign(v, { file: i.file || '', msg: i.msg, how: i.how || '', level: i.level, man: manual.includes(i), now: true });
+    else if (manual.includes(i)) addLista(i);
+  }));
+}
+const addLista = i => LISTA.m.set(i.key, { k: i.key, file: i.file || '', msg: i.msg, how: i.how || '', level: i.level, man: i.level === 'err' || !!i.block, note: '', done: false, run: -1, now: true });
+function saveLista() {
+  if (state.demo) return;
+  const a = [...LISTA.m.values()].filter(v => v.note.trim() || v.done);
+  try { if (a.length) localStorage.setItem(listKey(), JSON.stringify(a)); else localStorage.removeItem(listKey()); } catch (e) { /* modalità privata */ }
+}
+// stato di una voce: risolto se la verifica non trova più il problema; spuntato ma ancora presente se è stato ricontrollato dopo
+const listStato = v => !v.now ? ['ok', 'risolto'] : !v.done ? ['', v.man ? 'da correggere' : 'avviso con nota'] : !v.man ? ['ok', 'avviso letto'] : v.run < LISTA.run ? ['warn', 'segnato come corretto, ma la verifica lo trova ancora'] : ['ok', 'corretto, da ricontrollare'];
+// spunta e nota sotto ogni problema: si scrivono lì, la lista le raccoglie
+function notaHTML(i) {
+  const v = LISTA.m.get(i.key), man = v ? v.man : i.level === 'err' || !!i.block, s = v && v.done ? listStato(v) : null;
+  return `<div class="nota" data-nk="${esc(i.key)}"><label class="n-chk"><input type="checkbox" ${v && v.done ? 'checked' : ''}> ${man ? 'L\'ho corretto nei miei file' : 'Letto'}</label><button class="lnk" type="button" data-nopen ${v && v.note ? 'hidden' : ''}>Aggiungi una nota</button><span class="li-st ${s ? s[0] : ''}">${s && s[0] === 'warn' ? 'ma la verifica lo trova ancora' : ''}</span>
+    <div class="n-box" ${v && v.note ? '' : 'hidden'}><textarea rows="1" maxlength="1000" placeholder="Per esempio: chi deve correggerlo, cosa controllare" aria-label="Nota su questo problema">${esc(v ? v.note : '')}</textarea><small class="mute" aria-live="polite"></small></div></div>`;
+}
+function renderLista() {
+  const a = [...LISTA.m.values()].sort((x, y) => Number(y.now) - Number(x.now) || Number(y.man) - Number(x.man)), box = $('#lista');
+  if (!a.length) { box.innerHTML = ''; return; }
+  const man = a.filter(v => v.man), ok = man.filter(v => listStato(v)[0] === 'ok').length, todo = man.length - ok, notes = a.filter(v => v.note.trim()).length;
+  const sum = [man.length ? `${ok} di ${man.length} ${man.length === 1 ? 'corretto' : 'corretti'}` : '', notes ? `${notes} ${notes === 1 ? 'nota' : 'note'}` : 'nessuna nota'].filter(Boolean).join(' · ');
+  box.innerHTML = `<details class="sec pk li-sec" ${LISTA.open ? 'open' : ''}><summary><span class="dot ${todo ? 'err' : 'ok'}">${todo || ICON.ok}</span><div><h3>Riepilogo delle correzioni a mano e delle note</h3><span class="mute" id="listaSum">${sum}</span></div><span class="pk-open">Apri</span></summary>
+    <div class="pk-in"><p class="mute">Si compila da solo. Sotto ogni problema, più in basso, puoi segnare che l'hai corretto e scrivere una nota: qui li ritrovi insieme. Quando aggiungi i file modificati, i problemi che non ci sono più diventano «risolti». ${state.demo ? 'Questo è l\'esempio: spunte e note non vengono conservate.' : 'Spunte e note restano salvate in questo browser e non vengono inviate a nessuno.'}</p>
+    <ul class="li-list">${a.map(v => { const s = listStato(v); return `<li class="${v.now ? '' : 'gone'}"><span class="li-st ${s[0]}">${s[1]}</span><div>${v.file ? `<span class="f">${esc(v.file)}</span> ` : ''}<span class="li-msg">${esc(v.msg)}</span>${v.note.trim() ? `<div class="li-note">${esc(v.note.trim())}</div>` : ''}</div>${v.now ? `<button class="lnk" type="button" data-goitem="${esc(v.k)}">Vai al problema</button>` : ''}</li>`; }).join('')}</ul>
+    <p class="pk-act"><button class="btn sm" type="button" id="listaCsv" data-tip="Una tabella da aprire in Excel o da mandare a un collega: stato, file, problema, come si corregge e nota. Spunte e note finiscono anche nel log.">Scarica il riepilogo (.csv)</button><button class="lnk" type="button" id="listaClear">Cancella note e spunte</button></p></div></details>`;
+}
+const listaTesto = () => {
+  const a = [...LISTA.m.values()].filter(v => v.note.trim() || v.done); if (!a.length) return '';
+  return '\n\n' + ['-'.repeat(60), 'NOTE SULLE CORREZIONI', '-'.repeat(60)].concat(a.map(v => `[${listStato(v)[1]}] ${v.file ? v.file + ': ' : ''}${v.msg}${v.note.trim() ? `\n     Nota: ${v.note.trim().replace(/\s*\n\s*/g, ' / ')}` : ''}`)).join('\n') + '\n';
+};
+// la voce di un problema; un avviso entra nel riepilogo solo se ha una spunta o una nota
+const voce = k => { const i = state.R.sections.flatMap(s => s.items).find(x => x.key === k); if (i && !LISTA.m.has(k)) addLista(i); return LISTA.m.get(k); };
+// nella vista per oggetto lo stesso problema può comparire più volte
+const gemelli = n => [...document.querySelectorAll('#secs [data-nk]')].filter(x => x !== n && x.dataset.nk === n.dataset.nk);
+const pulisci = v => { if (!v.man && !v.done && !v.note.trim()) LISTA.m.delete(v.k); saveLista(); renderLista(); };
+$('#lista').addEventListener('toggle', e => { if (e.target.matches('.li-sec')) LISTA.open = e.target.open; }, true);
+$('#secs').addEventListener('input', e => {
+  const n = e.target.closest('[data-nk]'); if (!n || e.target.tagName !== 'TEXTAREA') return;
+  const v = voce(n.dataset.nk); v.note = e.target.value; pulisci(v);
+  gemelli(n).forEach(x => { x.querySelector('textarea').value = v.note; x.querySelector('.n-box').hidden = false; x.querySelector('[data-nopen]').hidden = true; });
+  n.querySelector('.n-box small').textContent = state.demo ? 'Nell\'esempio la nota non viene conservata.' : 'Salvata in questo browser. La trovi anche nel riepilogo e nel log.';
+});
+$('#secs').addEventListener('change', e => {
+  const n = e.target.closest('[data-nk]'); if (!n || e.target.type !== 'checkbox') return;
+  const v = voce(n.dataset.nk); v.done = e.target.checked; v.run = LISTA.run; n.querySelector('.li-st').textContent = ''; pulisci(v);
+  gemelli(n).forEach(x => { x.querySelector('input').checked = v.done; x.querySelector('.li-st').textContent = ''; });
+  if (v.done && v.man) toast('Segnato. Per verificarlo usa «Aggiungi i file modificati a mano»');
+});
+$('#secs').addEventListener('click', e => {
+  const b = e.target.closest('[data-nopen]'); if (!b) return;
+  b.hidden = true; const box = b.parentNode.querySelector('.n-box'); box.hidden = false; box.querySelector('textarea').focus();
+});
+$('#lista').addEventListener('click', e => {
+  const g = e.target.closest('[data-goitem]');
+  if (g) {
+    filter = 'all'; view = 'sec'; renderSecs();
+    const n = [...document.querySelectorAll('#secs [data-nk]')].find(x => x.dataset.nk === g.dataset.goitem);
+    if (n) { n.closest('details.sec').open = true; const li = n.closest('li'); li.scrollIntoView({ block: 'center' }); li.classList.add('flash'); n.querySelector('input').focus({ preventScroll: true }); }
+  }
+  if (e.target.closest('#listaCsv')) {
+    // le celle che cominciano con = + - @ in Excel diventerebbero formule
+    const q = s => { s = String(s).replace(/\r?\n/g, ' '); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+    const rows = [['Stato', 'File', 'Problema', 'Come si corregge', 'Nota']].concat([...LISTA.m.values()].map(v => [listStato(v)[1], v.file, v.msg, v.how, v.note]));
+    save(`correzioni_${LISTA.name}.csv`, '﻿' + rows.map(r => r.map(q).join(';')).join('\r\n') + '\r\n');
+  }
+  if (e.target.closest('#listaClear') && confirm('Cancello tutte le note e le spunte di questo modello?')) { LISTA.m.forEach((v, k) => { if (!v.now || !v.man) LISTA.m.delete(k); else { v.note = ''; v.done = false; } }); saveLista(); renderLista(); renderSecs(); }
+});
 
 /* ---------- file del pacchetto: mancanti, nomi simili, aggiunte ---------- */
 // parole che fanno pensare a un file anche quando il nome è diverso (es. faglie.ts → faults.ts)
@@ -314,7 +413,7 @@ $('#inAdd').addEventListener('change', e => { const fl = [...e.target.files], nu
 // una voce dell'elenco: messaggio, etichette e, per i codici non validi, un campo con ricerca per scegliere quello giusto
 function itemHTML(i, showFile = true) {
   const pickers = i.codes && i.bad && D.domains[i.codes] ? `<div class="cpick">${i.bad.slice(0, 6).map(v => `<label><code>${esc(v)}</code> →<input list="dl-${esc(i.codes)}" data-cfile="${esc(i.file)}" data-ccol="${esc(i.codes)}" data-cfrom="${esc(v)}" placeholder="cerca codice o parola" autocomplete="off"></label><button class="btn sm" type="button" data-capply>Applica</button>`).join('')}</div>` : '';
-  return `<li><span class="dot ${i.level}">${ICON[i.level]}</span><div>${showFile && i.file ? `<span class="f">${esc(i.file)}</span><br>` : ''}${esc(i.msg)}${i.block && i.level !== 'ok' ? '<span class="tag blk">blocca Geo-IT3D</span>' : ''}${i.extra ? '<span class="tag">verifica aggiuntiva</span>' : ''}${i.fix ? `<span class="fx">${i.fix.guess ? 'correzione proposta' : 'si corregge in automatico'}</span>` : ''}${i.ref ? `<span class="lgref"><a href="${LG_URL}" target="_blank" rel="noopener">Linee guida</a> ${esc(i.ref)}</span>` : ''}${pickers}</div></li>`;
+  return `<li><span class="dot ${i.level}">${ICON[i.level]}</span><div>${showFile && i.file ? `<span class="f">${esc(i.file)}</span><br>` : ''}${esc(i.msg)}${i.more ? `<ul class="more-l">${i.more.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}${i.block && i.level !== 'ok' ? '<span class="tag blk">blocca Geo-IT3D</span>' : ''}${i.extra ? '<span class="tag">verifica aggiuntiva</span>' : ''}${i.fix ? `<span class="fx">${i.fix.guess ? 'correzione proposta' : 'si corregge in automatico'}</span>` : ''}${i.how && !i.fix ? `<div class="how"><b>Come si corregge</b> ${esc(i.how)}</div>` : ''}${i.ref ? `<span class="lgref"><a href="${LG_URL}" target="_blank" rel="noopener">Linee guida</a> ${esc(i.ref)}</span>` : ''}${pickers}${i.key ? notaHTML(i) : ''}</div></li>`;
 }
 // elenchi per la ricerca nei campi codice (datalist): codice + significato
 function codeLists() {
@@ -332,8 +431,8 @@ function renderSecs() {
   $('#secs').innerHTML = R.sections.filter(s => filter === 'all' || s.items.some(i => i.level === filter)).map(s => {
     const n = { err: 0, warn: 0, ok: 0 }; s.items.forEach(i => n[i.level]++);
     const items = s.items.filter(i => filter === 'all' || i.level === filter), ref = REF[s.id];
-    const refHTML = ref ? `<li class="ref"><span></span><div><span class="mute"><a href="${LG_URL}" target="_blank" rel="noopener">Linee guida</a> ${esc(ref[0])}</span><span class="ex"><span class="ok">giusto</span> <code>${esc(ref[1])}</code></span><span class="ex"><span class="ko">sbagliato</span> <code>${esc(ref[2])}</code></span></div></li>` : '';
-    return `<details class="sec" id="s-${s.id}" ${(n.err || s.items.some(i => i.block && i.level !== 'ok')) && filter !== 'ok' ? 'open' : ''}><summary><span class="dot ${n.err ? 'err' : n.warn ? 'warn' : s.items.length ? 'ok' : 'na'}">${n.err ? ICON.err : n.warn ? ICON.warn : s.items.length ? ICON.ok : '·'}</span><div><h3>${esc(s.title)}</h3><span class="mute">${esc(s.desc)}</span></div><span class="tally">${n.err ? `<i class="e">${n.err}</i>` : ''}${n.warn ? `<i class="w">${n.warn}</i>` : ''}${n.ok ? `<i class="o">${n.ok}</i>` : ''}</span></summary><ul class="items">${refHTML}${items.length ? items.map(i => itemHTML(i)).join('') : '<li><span></span><span class="mute">Niente da mostrare con questo filtro.</span></li>'}</ul></details>`;
+    const refHTML = ref ? `<li class="ref"><span></span><details><summary>Esempio: come va scritto</summary><p class="mute">È un esempio generico, non viene dai tuoi file. <a href="${LG_URL}" target="_blank" rel="noopener">Linee guida</a> ${esc(ref[0])}</p><div class="exs"><div><b>Scritto bene</b><pre>${esc(ref[1])}</pre></div><div><b>Scritto male</b><pre>${esc(ref[2])}</pre></div></div></details></li>` : '';
+    return `<details class="sec" id="s-${s.id}" ${(n.err || s.items.some(i => i.block && i.level !== 'ok')) && filter !== 'ok' ? 'open' : ''}><summary><span class="dot ${n.err ? 'err' : n.warn ? 'warn' : s.items.length ? 'ok' : 'na'}">${n.err ? ICON.err : n.warn ? ICON.warn : s.items.length ? ICON.ok : '·'}</span><div><h3>${esc(s.title)}</h3><span class="mute">${esc(s.desc)}</span></div><span class="tally">${n.err ? `<i class="e">${n.err}</i>` : ''}${n.warn ? `<i class="w">${n.warn}</i>` : ''}${n.ok ? `<i class="o">${n.ok}</i>` : ''}</span></summary><ul class="items">${items.length ? items.map(i => itemHTML(i)).join('') : '<li><span></span><span class="mute">Niente da mostrare con questo filtro.</span></li>'}${refHTML}</ul></details>`;
   }).join('');
 }
 // vista per oggetto: ogni faglia, superficie o unità con i suoi problemi; il resto raggruppato per file
@@ -391,8 +490,8 @@ $('#plan').addEventListener('click', e => {
   const dl = e.target.closest('#dlFix'); if (dl) { if (dl.getAttribute('aria-disabled') === 'true') toast(dl.dataset.tip); else dlFix(); }
 });
 $('#stepper').addEventListener('click', e => { if (e.target.closest('[data-dlfix]')) dlFix(); });
-$('#dlRep').addEventListener('click', () => state && save(`log_${slug(state.name)}.txt`, G.report(state.R, meta())));
-$('#cpRep').addEventListener('click', () => state && copy(G.report(state.R, meta())));
+$('#dlRep').addEventListener('click', () => state && save(`log_${slug(state.name)}.txt`, G.report(state.R, meta()) + listaTesto()));
+$('#cpRep').addEventListener('click', () => state && copy(G.report(state.R, meta()) + listaTesto()));
 async function dlFix() {
   // i file vanno nella radice dello ZIP: Geo-IT3D estrae l'archivio e li cerca lì (niente cartelle, niente file in più)
   if (!state || !window.JSZip) return; const z = new JSZip();
