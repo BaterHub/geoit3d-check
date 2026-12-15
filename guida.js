@@ -71,8 +71,8 @@
     intro: {
       key: 'gi3d-guida-v2',
       steps: [
-        [null, 'Benvenuto in Geo-IT3D Model Check', 'Lo strumento controlla il pacchetto di un modello geologico 3D prima della consegna alla Banca Dati CARG e del caricamento in Geo-IT3D. Tutto avviene nel tuo browser: nessun file viene inviato. La guida dura pochi passi e puoi riaprirla quando vuoi con il pulsante <span class="tour-chip">?</span>.'],
-        ['#askDemo', 'Vuoi vedere un esempio?', 'Se non hai ancora un pacchetto, fai verificare un modello di test con errori voluti: vedi subito come funzionano verifica, correzioni e anteprima 3D.'],
+        [null, 'Benvenuto in Geo-IT3D Model Check', 'Lo strumento controlla il pacchetto di un modello geologico 3D prima della consegna alla Banca Dati CARG e del caricamento in Geo-IT3D. Tutto avviene nel tuo browser: nessun file viene inviato. Durante la guida puoi usare la parte di pagina illuminata. I passi sono pochi e la riapri quando vuoi con il pulsante <span class="tour-chip">?</span>.'],
+        ['#askDemo', 'Vuoi vedere un esempio?', 'Se non hai ancora un pacchetto, fai verificare un modello di test con errori voluti: vedi subito come funzionano verifica, correzioni e anteprima 3D. Puoi rispondere adesso: la guida prosegue da sola.'],
         ['#demoNote', 'Stai guardando l\'esempio', 'È un modello di test con errori voluti. Quando vuoi, carichi il tuo modello da qui.'],
         ['#vhead', 'L\'esito', 'Il pacchetto è conforme quando non ha errori; gli avvisi sono ammessi. Se Geo-IT3D non riuscirebbe a caricarlo, l\'esito lo dice anche quando il pacchetto è conforme alle regole del validatore.'],
         ['#plan', 'Cosa fare adesso', 'Qui applichi con un clic le correzioni automatiche (formato dei file, intestazioni dei CSV, unità di misura, codici scritti male), scarichi lo ZIP corretto e vedi cosa va corretto a mano. Passa sopra un pulsante per sapere cosa fa.'],
@@ -81,7 +81,7 @@
         ['#lista .li-sec', 'Le tue note, da scaricare', 'Tutto ciò che segni sotto i problemi compare qui da solo. Apri l\'elenco per rivederlo e scaricarlo in una tabella (.csv); le note finiscono anche nel log.'],
         ['#stage', 'L\'anteprima 3D', 'Clic sinistro: informazioni e problemi della geometria. Sinistro tenuto premuto: sposti il modello. Destro tenuto premuto: lo ruoti. Rotella: zoom.'],
         ['#guida', 'Come si costruisce un modello', 'Se è il tuo primo modello, parti da qui: otto passi, dal modello concettuale alla consegna, con i rimandi al Quaderno 15, alle linee guida e al Glossario CARG. Al passo «Compila gli attributi» scarichi anche un template vuoto.'],
-        ['#drop', 'Ora carica il tuo modello', 'Trascina qui la cartella o lo ZIP del tuo modello, oppure usa «Carica il modello»: in pochi secondi vedi cosa manca, cosa è sbagliato e come correggerlo.'],
+        ['#drop', 'Ora carica il tuo modello', 'Trascina qui la cartella o lo ZIP del tuo modello, oppure usa «Carica il modello»: in pochi secondi vedi cosa manca, cosa è sbagliato e come correggerlo. Se lo carichi adesso, la guida continua sul tuo modello.'],
         ['#helpBtn', 'Riapri la guida', 'La guida si riapre in qualsiasi momento con questo pulsante.']
       ]
     },
@@ -102,35 +102,40 @@
   let T = null;
   function tour(name, force) {
     const def = TOURS[name]; if (!def || T) return;
-    const steps = def.steps.filter(s => !s[0] || visible($(s[0])));
-    if (!steps.length) return;
+    // i passi disponibili cambiano mentre si usa la pagina (per esempio dopo aver aperto l'esempio): si ricalcolano ogni volta
+    const avail = () => def.steps.filter(s => !s[0] || visible($(s[0])));
+    let cur = avail()[0]; if (!cur) return;
     store.set(def.key, '1');
     const velo = document.createElement('div'), luce = document.createElement('div'), card = document.createElement('div');
     velo.className = 'tour-velo'; luce.className = 'tour-luce'; card.className = 'tour-scheda';
-    card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-labelledby', 'tourT');
+    card.setAttribute('role', 'dialog'); card.setAttribute('aria-labelledby', 'tourT');
     document.body.append(velo, luce, card);
     const prevFocus = document.activeElement;
-    let i = 0;
     const place = () => {
-      const s = steps[i], el = s[0] && $(s[0]);
+      const s = cur, el = s[0] && $(s[0]);
+      if (el && !visible(el)) return;
       const cw = Math.min(380, innerWidth - 24); card.style.width = cw + 'px';
       if (!el) {
-        velo.classList.add('is-pieno'); luce.classList.add('is-spenta');
+        velo.style.clipPath = ''; velo.classList.add('is-pieno'); luce.classList.add('is-spenta');
         card.style.left = (innerWidth - cw) / 2 + 'px'; card.style.top = Math.max(12, (innerHeight - card.offsetHeight) / 2) + 'px'; return;
       }
       velo.classList.remove('is-pieno'); luce.classList.remove('is-spenta');
       const r = el.getBoundingClientRect(), p = 8;
       const top = Math.max(4, r.top - p), left = Math.max(4, r.left - p), bottom = Math.min(innerHeight - 4, r.bottom + p), right = Math.min(innerWidth - 4, r.right + p);
       Object.assign(luce.style, { top: top + 'px', left: left + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px' });
+      // il velo blocca la pagina tranne la parte illuminata, che si può usare anche durante la guida
+      velo.style.clipPath = `polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,${left}px ${top}px,${right}px ${top}px,${right}px ${bottom}px,${left}px ${bottom}px,${left}px ${top}px)`;
       const ch = card.offsetHeight, gap = 14;
       let y = bottom + gap + ch < innerHeight ? bottom + gap : top - gap - ch >= 0 ? top - gap - ch : innerHeight - ch - 12;
       let x = Math.max(12, Math.min(left, innerWidth - cw - 12));
-      // elemento grande: scheda dentro il riquadro, in basso
-      if (y < 0 || (y > top && y < bottom)) { y = Math.max(12, bottom - ch - 12); x = Math.max(12, Math.min(right - cw - 12, innerWidth - cw - 12)); }
+      // elemento alto: scheda di fianco se c'è posto, per non coprire i pulsanti; altrimenti dentro il riquadro, in basso
+      const over = y < 0 || (y < bottom && y + ch > top), side = left - gap - cw >= 12 ? left - gap - cw : right + gap + cw <= innerWidth - 12 ? right + gap : null;
+      if (over && side !== null) { x = side; y = Math.max(12, Math.min(innerHeight - ch - 12, Math.max(top, (innerHeight - ch) / 2))); }
+      else if (over) { y = Math.max(12, bottom - ch - 12); x = Math.max(12, Math.min(right - cw - 12, innerWidth - cw - 12)); }
       card.style.left = x + 'px'; card.style.top = y + 'px';
     };
-    const show = n => {
-      i = n; const s = steps[i], el = s[0] && $(s[0]);
+    const show = step => {
+      cur = step; const s = cur, el = s[0] && $(s[0]), steps = avail(), i = Math.max(0, steps.indexOf(cur));
       card.innerHTML = `<div class="tour-testa"><span class="tour-icona" aria-hidden="true">${i + 1}</span><span class="tour-passo">Passo ${i + 1} di ${steps.length}</span><button type="button" class="tour-chiudi" data-tour="salta" aria-label="Chiudi la guida" title="Chiudi (Esc)">×</button></div>
         <h3 class="tour-titolo" id="tourT">${s[1]}</h3><p class="tour-testo">${s[2]}</p>
         <div class="tour-piede"><div class="tour-punti" aria-hidden="true">${steps.map((_, j) => `<span class="${j < i ? 'is-fatto' : j === i ? 'is-attivo' : ''}"></span>`).join('')}</div>
@@ -140,6 +145,9 @@
         const r = el.getBoundingClientRect();
         // scroll immediato: il riquadro si sposta con la sua transizione, senza inseguire uno scroll animato
         if (r.top < 70 || r.bottom > innerHeight - 20) el.scrollIntoView({ block: r.height > innerHeight * 0.6 ? 'start' : 'center', behavior: 'auto' });
+        // schermo stretto: la parte illuminata sale sotto la barra, così la scheda sta sotto e non copre i pulsanti
+        const q = el.getBoundingClientRect(), ch = card.offsetHeight + 30, bar = (document.querySelector('header.top') || { offsetHeight: 0 }).offsetHeight + 12;
+        if (innerWidth < 900 && q.bottom + ch > innerHeight && q.top - ch < 0 && bar + q.height + ch <= innerHeight) scrollBy({ top: q.top - bar, behavior: 'auto' });
       }
       place();
       card.querySelector('[data-tour="avanti"]').focus({ preventScroll: true });
@@ -147,24 +155,42 @@
     const end = () => {
       [velo, luce, card].forEach(x => x.classList.add('is-uscita'));
       setTimeout(() => [velo, luce, card].forEach(x => x.remove()), 220);
-      removeEventListener('resize', place); removeEventListener('scroll', place); document.removeEventListener('keydown', key, true);
+      ro.disconnect(); document.removeEventListener('click', dopoClic); removeEventListener('resize', place); removeEventListener('scroll', place); document.removeEventListener('keydown', key, true);
       T = null; if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true });
     };
-    const next = () => i < steps.length - 1 ? show(i + 1) : end();
-    const key = e => {
-      if (e.key === 'Escape') { e.preventDefault(); end(); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
-      else if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); show(i - 1); }
-      else if (e.key === 'Tab') { const b = [...card.querySelectorAll('button')], k = b.indexOf(document.activeElement); e.preventDefault(); b[(k + (e.shiftKey ? -1 : 1) + b.length) % b.length].focus(); }
+    const at = () => def.steps.indexOf(cur), dopo = () => avail().find(s => def.steps.indexOf(s) > at()), prima = () => avail().filter(s => def.steps.indexOf(s) < at()).pop();
+    const next = () => { const s = dopo(); if (s) show(s); else end(); }, back = () => { const s = prima(); if (s) show(s); };
+    // la pagina è cambiata dopo un clic nella parte illuminata: il riquadro si adatta, o si passa oltre se quella parte non c'è più
+    const check = () => {
+      if (T !== me || $('#drop').classList.contains('loading')) return;
+      if (!cur[0] || visible($(cur[0]))) return place();
+      const s = cur[0] === '#askDemo' && def.steps.find(x => x[0] === '#drop'); if (s) show(s); else next();
     };
-    card.addEventListener('click', e => { const a = e.target.closest('[data-tour]'); if (!a) return; const t = a.dataset.tour; if (t === 'avanti') next(); else if (t === 'indietro') show(i - 1); else end(); });
+    const ro = new ResizeObserver(check), dopoClic = e => { if (!card.contains(e.target)) [60, 500].forEach(ms => setTimeout(check, ms)); };
+    document.addEventListener('click', dopoClic);
+    const key = e => {
+      const el = cur[0] && $(cur[0]), inPage = !card.contains(document.activeElement) && el && el.contains(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); end(); }
+      else if (inPage && e.key !== 'Tab') return;
+      else if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); back(); }
+      else if (e.key === 'Tab') { const b = [...card.querySelectorAll('button')].concat(el ? [el, ...el.querySelectorAll('*')].filter(x => x.matches('a[href],button:not([disabled]),input,select,textarea,summary') && visible(x)) : []), k = b.indexOf(document.activeElement); e.preventDefault(); b[(k + (e.shiftKey ? -1 : 1) + b.length) % b.length].focus(); }
+    };
+    card.addEventListener('click', e => { const a = e.target.closest('[data-tour]'); if (!a) return; const t = a.dataset.tour; if (t === 'avanti') next(); else if (t === 'indietro') back(); else end(); });
     velo.addEventListener('click', e => e.stopPropagation());
     addEventListener('resize', place); addEventListener('scroll', place, { passive: true }); document.addEventListener('keydown', key, true);
     requestAnimationFrame(() => [velo, luce].forEach(x => x.classList.add('is-visibile')));
-    T = { end }; show(0);
+    // demo: la guida prosegue sull'esempio appena aperto; altrimenti ricomincia sul modello caricato
+    const me = { caricato: demo => { const s = demo && def.steps.find(x => x[0] === '#demoNote'); if (s) return show(s); end(); setTimeout(() => tour('esito', true), 300); } };
+    T = me; show(cur); ro.observe(document.body);
   }
   // aperta da app.js quando compare il primo esito
-  window.guidaEsito = () => { if (!store.get(TOURS.esito.key)) setTimeout(() => tour('esito'), 900); };
+  // restituisce true se la guida era già aperta e prosegue da sola
+  window.guidaEsito = demo => {
+    if (T) { T.caricato(demo); return true; }
+    if (!demo && !store.get(TOURS.esito.key)) setTimeout(() => tour('esito'), 900);
+    return false;
+  };
 
   function init() {
     linkTerms(); initPath();

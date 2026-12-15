@@ -100,7 +100,8 @@ async function run(input, name, opt = {}) {
     try { build3d(); } catch (e) { console.warn(e); no3d(); }
     prog.set(100, 'Fatto');
     if (!opt.demo) askDone();
-    if (!opt.keep) { $('#esito').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); if (!opt.demo && window.guidaEsito) window.guidaEsito(); }
+    // se la guida è aperta prosegue da sola sull'esito e porta lei la pagina nel punto giusto
+    if (!opt.keep && !(window.guidaEsito && window.guidaEsito(!!opt.demo))) $('#esito').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   } catch (e) { console.error(e); toast('Errore durante la verifica: ' + e.message); }
   busy(false); prog.hide();
 }
