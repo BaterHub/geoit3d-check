@@ -389,7 +389,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
       <h1>Il tuo modello 3D è pronto per <a class="h1gi" href="https://geo-it3d.isprambiente.it/map">Geo-IT3D</a>?</h1>
       <p>Carica il pacchetto del modello: in pochi secondi sai cosa manca, cosa è sbagliato e come correggerlo. Se è il tuo primo modello, parti da <a href="#guida">come si costruisce un modello</a>.</p>
       <ul>
-        <li>11 file, struttura dei CSV, codici, ID, geometrie GOCAD, metadati</li>
+        <li>File presenti, struttura dei CSV, codici, ID, geometrie GOCAD, metadati</li>
         <li>colori ed età secondo le linee guida CARG, e ciò che serve perché Geo-IT3D carichi lo ZIP</li>
         <li>correzioni automatiche e pacchetto corretto da scaricare</li>
         <li>anteprima 3D cliccabile del modello</li>
@@ -514,7 +514,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
       <li data-k="geometrie"><details><summary><span class="pn"></span><span class="pt"><b>Esporta le geometrie</b><small>GOCAD TSurf, EPSG 6708</small></span></summary><div class="pc">
         <ul class="chk">
           <li>Sistema di riferimento sempre <b>EPSG 6708</b> (RDN2008 / UTM zone 33N), anche se il foglio è in EPSG 6707. Quote in metri s.l.m.</li>
-          <li>Quattro file GOCAD ASCII: <code>dem.ts</code>, <code>horizons.ts</code>, <code>faults.ts</code>, <code>units.ts</code> (superfici chiuse delle unità; <code>units.so</code> con i tetraedri è facoltativo).</li>
+          <li>Quattro file GOCAD ASCII: <code>dem.ts</code>, <code>horizons.ts</code>, <code>faults.ts</code>, <code>units.ts</code> (superfici chiuse delle unità; <code>units.so</code> con i tetraedri è facoltativo). <code>horizons.ts</code> e <code>faults.ts</code> possono mancare solo se il modello non ha superfici o faglie; quando ci sono, servono anche le loro tabelle CSV.</li>
           <li>Un file per tipo di geometria, con più oggetti: ognuno ha HEADER, un solo blocco TFACE e END.</li>
           <li>Il <code>name</code> di ogni oggetto è il suo ID: <code>FLT_xxxx_xxx</code> per le faglie, <code>SRF_xxxx_xxx</code> per le superfici, <code>UNT_xxxx_xxx</code> per le unità.</li>
         </ul>
@@ -545,7 +545,7 @@ a.gl{text-decoration:underline dotted;text-decoration-thickness:1.5px;text-under
         <p class="pref">Linee guida Banca Dati 3D, §5 (validazione del pacchetto)</p></div></details><label class="p-ok"><input type="checkbox"> fatto</label></li>
       <li data-k="consegna"><details><summary><span class="pn"></span><span class="pt"><b>Consegna</b><small>ZIP, dati di input, note illustrative</small></span></summary><div class="pc">
         <ul class="chk">
-          <li>Un unico ZIP con gli 11 file nella radice, non dentro una cartella: Geo-IT3D li cerca solo lì. Nome consigliato: <code>Fnnn_model_v1.zip</code>.</li>
+          <li>Un unico ZIP con tutti i file nella radice, non dentro una cartella: Geo-IT3D li cerca solo lì. Nome consigliato: <code>Fnnn_model_v1.zip</code>.</li>
           <li>Con il modello consegna anche l'ubicazione dei dati di input (sondaggi, sismica) in shapefile e l'eventuale modello di velocità.</li>
           <li>Nelle note illustrative descrivi il flusso di lavoro, i dati usati, gli usi possibili e i limiti del modello.</li>
           <li>Il caricamento in <a href="https://geo-it3d.isprambiente.it/map">Geo-IT3D</a> è a cura di ISPRA.</li>

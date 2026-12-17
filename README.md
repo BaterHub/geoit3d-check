@@ -39,4 +39,6 @@ codifica dei file non CSV).
 
 Differenze note del notebook Python (da correggere lì):
 - rifiuta le colonne di `main_fault_kinematics_attributes.csv` che contengono solo interi;
-- va in errore quando una colonna `*_uom` è tutta vuota.
+- va in errore quando una colonna `*_uom` è tutta vuota;
+- vuole `creation datetime` e `publication datetime` con lo spazio nel descriptor (linee guida e Geo-IT3D usano il trattino basso);
+- considera obbligatori `faults.ts` e `horizons.ts`, che possono mancare se il modello non ha faglie o superfici (qui è un avviso).

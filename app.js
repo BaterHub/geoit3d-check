@@ -91,7 +91,7 @@ async function run(input, name, opt = {}) {
   prog.set(Math.max(prog.now, 80), input.some(f => f.bytes.length > 3e8) ? 'Verifica delle regole: con un file così grande può volerci qualche decina di secondi…' : 'Verifica delle regole…'); await frame();
   try {
     const R = G.validate(input, D), F = G.fix(input, R);
-    state = { input, name, R, F, date: new Date(), demo: !!opt.demo, applied: opt.keep && state ? state.applied : [], touched: !!opt.keep, fixed: !!opt.fixed };
+    state = { input, name, R, F, date: new Date(), demo: !!opt.demo, applied: opt.keep && state ? state.applied : [], touched: !!opt.keep, fixed: !!opt.fixed, steps: opt.fixed && state ? state.steps : 0, fresh: opt.fixed && state ? state.fresh : [] };
     $('#demoNote').hidden = !opt.demo;
     filter = R.stats.err ? 'err' : 'all';
     render();
@@ -123,6 +123,24 @@ async function pick(files, opt = {}) {
   }
   run(input, name, { keep: !!opt.add });
 }
+// sistemato un problema se ne possono scoprire altri (es. con il separatore giusto si leggono le colonne): si corregge e si
+// ricontrolla finché resta qualcosa di automatico, così basta premere una volta
+async function applyAll() {
+  const before = manualKeys(state.R), done = [], list = F => Object.entries(F.files).map(([n, b]) => ({ path: n, bytes: b }));
+  prog.show($('#pkgProg')); busy(true); prog.set(20, 'Applico le correzioni automatiche…'); await frame();
+  let F = state.F, input = list(F), steps = 0, R = state.R;
+  for (; F.log.length && steps < 8; steps++) {
+    const add = F.log.filter(l => !done.includes(l)); if (!add.length) break;
+    done.push(...add); input = list(F);
+    prog.set(30 + steps * 6, 'Ricontrollo il pacchetto corretto…'); await frame();
+    R = G.validate(input, D); F = G.fix(input, R);
+  }
+  const fresh = manualKeys(R).filter(k => !before.includes(k));
+  state.applied = [...new Set(state.applied.concat(done))]; state.steps = steps; state.fresh = fresh;
+  await redo(input, true);
+  toast(`${done.length === 1 ? '1 correzione applicata' : `${done.length} correzioni applicate`}: ora puoi scaricare lo ZIP corretto`);
+}
+const manualKeys = R => R.sections.flatMap(s => s.items.filter(i => i.level !== 'ok' && !i.fix && (i.level === 'err' || i.block)).map(i => itemKey(s.id, i)));
 const redo = (input, fixed) => { prog.show($('#pkgProg')); return run(input, state.name, { keep: true, demo: state.demo, fixed }); };
 $('#inZip').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
 $('#inDir').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
@@ -177,7 +195,7 @@ const REF = {
   gocad: ['§3.1', 'GOCAD TSurf 1\nHEADER {\nname:FLT_0001_001\n}\nTFACE\nVRTX 1 350000.0 4650000.0 -120.5\nVRTX 2 350100.0 4650000.0 -118.0\nVRTX 3 350000.0 4650100.0 -121.3\nTRGL 1 2 3\nEND', 'GOCAD TSurf 1\nHEADER {\nname: FLT_0001_001   ← spazio prima del nome\n}\nTFACE\nVRTX 1 350000,0 4650000,0 -120,5   ← virgola al posto del punto\nATOM 2 1   ← riga ATOM\nTRGL 1 2 9   ← il vertice 9 non esiste\n            ← manca END'],
   descriptor: ['§4.1.1', '"creation_datetime": "2025-06-30T00:00:00Z", "meta_url": null', '"creation_datetime": "30/06/2025", "meta_url": ""'],
   carg: ['§3.2, Tabelle 2 e 5', 'FAULT_N → 100 (rosso) · PLI1 → 18 con color_tone 100', 'FAULT_N → 800 (blu) · color_tone 1'],
-  geoit3d: ['§4.1', 'ZIP con gli 11 file nella radice', 'ZIP con dentro una cartella']
+  geoit3d: ['§4.1', 'ZIP con i file nella radice', 'ZIP con dentro una cartella']
 };
 const LG_URL = 'https://doi.org/10.15161/oar.it/vyn6s-4ra91';
 const OBJ_RE =/\b(?:FLT|SRF|UNT)_\d{4}_\d{3}\b/g;
@@ -211,7 +229,7 @@ function render() {
   ].map((s, k) => `<li class="${s[0]}"><b>${k + 1}</b><span><strong>${k === 2 && dl.on ? '<button class="lnk" type="button" data-dlfix>Scarica lo ZIP</button>' : s[1]}</strong>${esc(s[2])}</span></li>`).join('');
   // matrice
   const cols = Object.keys(SEC_SHORT);
-  $('#matrix').innerHTML = `<table><thead><tr><th>File</th>${cols.map(c => `<th>${SEC_SHORT[c]}</th>`).join('')}</tr></thead><tbody>${G.REQUIRED.map(f => `<tr><td>${esc(f)}</td>${cols.map(c => { const v = R.files[f] && R.files[f][c]; return `<td>${v ? `<a href="#s-${c}" data-open="${c}" aria-label="${SEC_SHORT[c]}: ${v === 'ok' ? 'superata' : v === 'warn' ? 'avvisi' : 'errori'}"><span class="dot ${v}">${ICON[v]}</span></a>` : '<span class="dot na">·</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  $('#matrix').innerHTML = `<table><thead><tr><th>File</th>${cols.map(c => `<th>${SEC_SHORT[c]}</th>`).join('')}</tr></thead><tbody>${G.REQUIRED.filter(f => !R.absent.includes(f) || R.files[f]).map(f => `<tr><td>${esc(f)}</td>${cols.map(c => { const v = R.files[f] && R.files[f][c]; return `<td>${v ? `<a href="#s-${c}" data-open="${c}" aria-label="${SEC_SHORT[c]}: ${v === 'ok' ? 'superata' : v === 'warn' ? 'avvisi' : 'errori'}"><span class="dot ${v}">${ICON[v]}</span></a>` : '<span class="dot na">·</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
   syncLista(manualItems); renderLista();
   renderPkg();
   renderSecs();
@@ -220,7 +238,7 @@ function render() {
 // lo ZIP corretto si scarica solo dopo aver applicato le correzioni automatiche (o altre modifiche fatte qui)
 function dlState(F, manual, ready) {
   if (F.log.length && !state.fixed) return { on: false, tip: 'Prima applica le correzioni automatiche: il pulsante si attiva subito dopo.' };
-  if (ready) return { on: true, tip: 'Scarica gli 11 file nella radice di uno ZIP, pronti per Geo-IT3D.' };
+  if (ready) return { on: true, tip: 'Scarica i file nella radice di uno ZIP, pronti per Geo-IT3D.' };
   if (!state.touched) return { on: false, tip: 'Qui non è stato modificato niente: lo ZIP sarebbe uguale ai tuoi file.' };
   return { on: true, tip: `Scarica il pacchetto con le modifiche fatte finora. ${manual === 1 ? 'Resta 1 problema' : `Restano ${manual} problemi`} da correggere a mano.` };
 }
@@ -229,13 +247,15 @@ function planHTML(F, manualItems, warnLeft, nBlock, dl) {
   const ap = state.applied.filter(l => !F.log.includes(l)), out = [], short = s => s.length > 170 ? s.slice(0, 165).replace(/\s\S*$/, '') + '…' : s;
   const list = (a, n = 6) => `<ul>${a.slice(0, n).join('')}</ul>${a.length > n ? `<p>e altre ${a.length - n}.</p>` : ''}`;
   const ready = !manualItems.length && !F.log.length;
-  if (F.log.length) out.push(`<section style="--c:var(--accent)"><h4>Si corregge in automatico</h4><p>Correzioni sicure, che non cambiano il significato dei dati: formato dei file, intestazioni dei CSV, codici scritti in modo diverso dalla codelist, unità di misura, intestazioni GOCAD.</p>${list(F.log.map(l => `<li>${esc(l)}</li>`))}<button class="btn main" type="button" id="applyFix" data-tip="Corregge la copia caricata qui e ripete la verifica. I tuoi file originali non cambiano.">Applica le correzioni e ricontrolla</button></section>`);
-  if (ap.length) out.push(`<section style="--c:var(--ok)"><h4><b>${ap.length}</b>Già corretto in automatico</h4><details><summary>Mostra le correzioni</summary>${list(ap.map(l => `<li>${esc(l)}</li>`), 99)}</details></section>`);
-  out.push(`<section style="--c:var(${dl.on ? '--ok' : '--line'})"><h4>${ready ? (nBlock ? 'Quasi pronto' : 'Pronto per la consegna') : 'Scarica lo ZIP corretto'}</h4><p>${ready ? `Nessun errore da correggere. ${warnLeft ? `${warnLeft === 1 ? 'Resta 1 avviso: non impedisce' : `Restano ${warnLeft} avvisi: non impediscono`} la consegna, ma ${warnLeft === 1 ? 'leggilo' : 'leggili'}. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button>` : ''} Lo ZIP ha gli 11 file nella radice, come li vuole Geo-IT3D.`
+  if (F.log.length) out.push(`<section style="--c:var(--accent)"><h4>${state.applied.length ? 'Ci sono altre correzioni automatiche' : 'Si corregge in automatico'}</h4><p>${state.applied.length ? 'Sono emerse dopo le ultime modifiche e non sono ancora applicate. ' : ''}Correzioni sicure, che non cambiano il significato dei dati: formato dei file, intestazioni dei CSV, codici scritti in modo diverso dalla codelist, unità di misura, intestazioni GOCAD.${state.applied.length ? '' : ' Se dopo queste ne emergono altre, vengono applicate anche quelle.'}</p>${list(F.log.map(l => `<li>${esc(l)}</li>`))}<button class="btn main" type="button" id="applyFix" data-tip="Corregge la copia caricata qui e ripete la verifica. I tuoi file originali non cambiano.">${state.applied.length ? 'Applica anche queste e ricontrolla' : 'Applica le correzioni e ricontrolla'}</button></section>`);
+  if (ap.length) out.push(`<section style="--c:var(--ok)"><h4><b>${ap.length}</b>Già corretto in automatico</h4>${state.steps > 1 ? `<p>Sistemati i primi problemi ne sono emersi altri: li ho corretti tutti, in ${state.steps} passaggi.</p>` : ''}<details><summary>Mostra le correzioni</summary>${list(ap.map(l => `<li>${esc(l)}</li>`), 99)}</details></section>`);
+  out.push(`<section style="--c:var(${dl.on ? '--ok' : '--line'})"><h4>${ready ? (nBlock ? 'Quasi pronto' : 'Pronto per la consegna') : 'Scarica lo ZIP corretto'}</h4><p>${ready ? `Nessun errore da correggere. ${warnLeft ? `${warnLeft === 1 ? 'Resta 1 avviso: non impedisce' : `Restano ${warnLeft} avvisi: non impediscono`} la consegna, ma ${warnLeft === 1 ? 'leggilo' : 'leggili'}. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button>` : ''} Lo ZIP ha i file nella radice, come li vuole Geo-IT3D.`
     : dl.on ? `Le modifiche fatte qui non toccano i tuoi file originali: scarica lo ZIP per non perderle. ${manualItems.length === 1 ? 'Resta 1 problema' : `Restano ${manualItems.length} problemi`} da correggere a mano, quindi non è ancora da consegnare.` : esc(dl.tip)}</p><button class="btn${dl.on ? ' main' : ''}" type="button" id="dlFix" data-tip="${esc(dl.tip)}" ${dl.on ? '' : 'aria-disabled="true"'}>${ready ? 'Scarica lo ZIP pronto per Geo-IT3D' : 'Scarica lo ZIP corretto'}</button></section>`);
   if (manualItems.length) {
     const picker = manualItems.some(i => i.bad);
-    out.push(`<section style="--c:var(--err)"><h4><b>${manualItems.length}</b>Da correggere a mano</h4><p>Richiedono una tua decisione: un codice da scegliere, un oggetto da aggiungere o rinominare, un valore che solo tu conosci.${picker ? ' Per i codici non validi puoi scegliere quello giusto anche qui, nella sezione Codici.' : ''}</p>${list(manualItems.map(i => `<li>${i.file ? `<b>${esc(i.file)}</b>: ` : ''}${esc(short(i.msg))}</li>`), 5)}<button class="lnk" type="button" data-goto="err">Vedi come correggerli, spuntali e prendi note</button>
+    // i problemi emersi solo dopo le correzioni automatiche vanno in cima, segnati come nuovi
+    const isNew = new Set(state.R.sections.flatMap(s => s.items.filter(i => manualItems.includes(i) && state.fresh.includes(itemKey(s.id, i))))), sorted = [...isNew, ...manualItems.filter(i => !isNew.has(i))];
+    out.push(`<section style="--c:var(--err)"><h4><b>${manualItems.length}</b>Da correggere a mano</h4><p>Richiedono una tua decisione: un codice da scegliere, un oggetto da aggiungere o rinominare, un valore che solo tu conosci.${picker ? ' Per i codici non validi puoi scegliere quello giusto anche qui, nella sezione Codici.' : ''}</p>${state.fresh.length ? `<p><b>${state.fresh.length === 1 ? 'Un problema è emerso' : `${state.fresh.length} problemi sono emersi`} solo adesso:</b> prima non si ${state.fresh.length === 1 ? 'poteva' : 'potevano'} vedere, perché ${state.fresh.length === 1 ? 'era nascosto' : 'erano nascosti'} da quelli appena corretti.</p>` : ''}${list(sorted.map(i => `<li>${isNew.has(i) ? '<span class="st warn" style="margin-right:6px">nuovo</span>' : ''}${i.file ? `<b>${esc(i.file)}</b>: ` : ''}${esc(short(i.msg))}</li>`), 5)}<button class="lnk" type="button" data-goto="err">Vedi come correggerli, spuntali e prendi note</button>
       <p style="margin-top:10px">${dl.on ? 'Parti dai file dello ZIP corretto, che contengono già le correzioni automatiche. ' : ''}Quando hai finito ricarica qui solo i file che hai cambiato, anche uno alla volta, oppure trascinali nella pagina: la verifica riparte da sola.</p><button class="btn" type="button" id="reUp" data-tip="Ripete la verifica con i file che hai corretto a mano. I file singoli sostituiscono quelli con lo stesso nome; uno ZIP sostituisce tutto il pacchetto.">Ricarica i file corretti e ricontrolla</button></section>`);
   }
   if (warnLeft && !ready) out.push(`<p class="mute" style="font-size:14px;margin:0">${warnLeft} ${warnLeft === 1 ? 'avviso da leggere: non impedisce' : 'avvisi da leggere: non impediscono'} la consegna. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button></p>`);
@@ -381,11 +401,11 @@ function suggest(r, others, missing) {
 }
 function renderPkg() {
   const { R, input } = state, have = R.names || {};
-  const missing = G.REQUIRED.filter(r => !have[r]), others = Object.keys(have).filter(n => !G.REQUIRED.includes(n) && !G.OPTIONAL[n]);
+  const missing = R.need.filter(r => !have[r]), absent = R.absent.filter(r => G.MAYBE[r]), can = missing.concat(R.absent), others = Object.keys(have).filter(n => !G.REQUIRED.includes(n) && !G.OPTIONAL[n]);
   const used = new Set(Object.values(have));
-  const miss = missing.map(r => {
-    const sug = suggest(r, others, missing);
-    return `<li><span class="dot err">${ICON.err}</span><div><b><code>${esc(r)}</code> non trovato</b>${sug.length ? `<br><span class="mute">Fra i file caricati c'è un nome simile: con un clic lo rinomino e ripeto la verifica.</span>` : ''}
+  const miss = missing.concat(absent).map(r => {
+    const sug = suggest(r, others, can), opt = absent.includes(r);
+    return `<li><span class="dot ${opt ? 'warn' : 'err'}">${opt ? ICON.warn : ICON.err}</span><div><b><code>${esc(r)}</code> ${opt ? 'non c\'è' : 'non trovato'}</b>${opt ? `<br><span class="mute">Può mancare solo se il modello non ha ${G.MAYBE[r].what}. Se l'hai dimenticato, aggiungilo con le sue tabelle CSV.</span>` : ''}${sug.length ? `<br><span class="mute">Fra i file caricati c'è un nome simile: con un clic lo rinomino e ripeto la verifica.</span>` : ''}
       <div class="pk-act">${sug.map(o => `<button class="btn sm main" type="button" data-ren="${esc(o)}" data-to="${esc(r)}">Usa ${esc(o)}</button>`).join('')}
       ${others.length ? `<select data-to="${esc(r)}" aria-label="Scegli il file da usare come ${esc(r)}"><option value="">Scegli fra i file caricati…</option>${others.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>` : ''}
       <button class="btn sm" type="button" data-add="${esc(r)}">Carica ${esc(r)}</button></div></div></li>`;
@@ -393,12 +413,12 @@ function renderPkg() {
   const rows = input.map((f, i) => {
     const b = G.base(f.path);
     const st = ignored(f.path) ? ['na', 'ignorato'] : !used.has(f) ? ['warn', 'doppione, non usato'] : G.REQUIRED.includes(b) ? ['ok', 'riconosciuto'] : G.OPTIONAL[b] ? ['ok', 'facoltativo'] : ['warn', 'non previsto'];
-    const ren = st[1] === 'non previsto' && missing.length ? `<select data-ren-i="${i}" aria-label="Rinomina ${esc(b)}"><option value="">Rinomina in…</option>${missing.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}</select>` : '';
+    const ren = st[1] === 'non previsto' && can.length ? `<select data-ren-i="${i}" aria-label="Rinomina ${esc(b)}"><option value="">Rinomina in…</option>${can.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}</select>` : '';
     return `<tr><td>${esc(f.path)}</td><td>${size(f.bytes.length)}</td><td><span class="st ${st[0]}">${st[1]}</span></td><td><span class="pk-row">${ren}<button class="btn sm" type="button" data-add="${esc(b)}" aria-label="Ricarica ${esc(f.path)}" data-tip="Scegli la versione corretta di questo file: sostituisce quella caricata e la verifica riparte da sola.">Ricarica</button><button class="btn sm" type="button" data-del="${i}" aria-label="Togli ${esc(f.path)}">Togli</button></span></td></tr>`;
   }).join('');
   const n = missing.length;
-  $('#pkg').innerHTML = `<details class="sec pk" ${n ? 'open' : ''}><summary><span class="dot ${n ? 'err' : 'ok'}">${n ? ICON.err : ICON.ok}</span><div><h3>File del pacchetto necessari: ${n ? `${n === 1 ? 'ne manca 1' : `ne mancano ${n}`} su ${G.REQUIRED.length}` : `tutti gli ${G.REQUIRED.length} presenti`}</h3><span class="mute">${input.length} file caricati${others.length ? `, ${others.length} ${others.length === 1 ? 'non previsto' : 'non previsti'}` : ''}. Puoi aggiungere, rinominare o togliere file: la verifica riparte da sola.</span></div><span class="pk-open">${n ? '' : 'Rivedi'}</span></summary>
-    <div class="pk-in">${n ? `<ul class="items pk-miss">${miss}</ul>` : ''}
+  $('#pkg').innerHTML = `<details class="sec pk" ${n ? 'open' : ''}><summary><span class="dot ${n ? 'err' : 'ok'}">${n ? ICON.err : ICON.ok}</span><div><h3>File del pacchetto necessari: ${n ? `${n === 1 ? 'ne manca 1' : `ne mancano ${n}`} su ${R.need.length}` : `${[8, 11].includes(R.need.length) ? 'tutti gli' : 'tutti i'} ${R.need.length} presenti`}</h3><span class="mute">${input.length} file caricati${absent.length ? `, senza ${absent.join(' e ')}` : ''}${others.length ? `, ${others.length} ${others.length === 1 ? 'non previsto' : 'non previsti'}` : ''}. Puoi aggiungere, rinominare o togliere file: la verifica riparte da sola.</span></div><span class="pk-open">${n ? '' : 'Rivedi'}</span></summary>
+    <div class="pk-in">${miss ? `<ul class="items pk-miss">${miss}</ul>` : ''}
     <h4>File caricati</h4>
     <div class="tbl pk-tbl"><table><thead><tr><th>File</th><th>Dimensione</th><th>Stato</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="pk-act"><button class="btn sm" type="button" data-add="">Aggiungi altri file</button><span class="mute">anche uno ZIP o più file insieme; un file con lo stesso nome sostituisce quello caricato</span></p></div></details>`;
@@ -489,11 +509,7 @@ document.addEventListener('click', e => {
 });
 $('#plan').addEventListener('click', e => {
   if (e.target.closest('#applyFix') && state) {
-    const input = Object.entries(state.F.files).map(([n, b]) => ({ path: n, bytes: b }));
-    state.applied = [...new Set(state.applied.concat(state.F.log))];
-    toast('Correzioni applicate: ora puoi scaricare lo ZIP corretto');
-    // il pulsante si è appena attivato: lo si porta in vista
-    redo(input, true).then(() => { const b = $('#dlFix'); if (b) { b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); b.closest('section').classList.add('flash'); } });
+    applyAll().then(() => { const b = $('#dlFix'); if (b) { b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); b.closest('section').classList.add('flash'); } });
   }
   const g = e.target.closest('[data-goto]'); if (g) { filter = g.dataset.goto; view = 'sec'; render(); $('#filt').scrollIntoView(); }
   if (e.target.closest('#reUp')) { addAs = ''; reUp = true; const inp = $('#inAdd'); inp.multiple = true; inp.accept = '.zip,.csv,.ts,.json'; inp.click(); }

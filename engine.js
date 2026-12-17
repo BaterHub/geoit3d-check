@@ -8,6 +8,12 @@
     'main_fault_attributes.csv', 'main_fault_derived_attributes.csv', 'main_fault_kinematics_attributes.csv',
     'main_horizon_attributes.csv', 'main_horizon_derived_attributes.csv', 'main_unit_attributes.csv'];
 
+  // geometrie che un modello può non avere (Geo-IT3D le accetta assenti, il notebook no). Se il .ts c'è, servono anche le sue tabelle
+  const MAYBE = {
+    'faults.ts': { csv: ['main_fault_attributes.csv', 'main_fault_derived_attributes.csv', 'main_fault_kinematics_attributes.csv'], what: 'faglie' },
+    'horizons.ts': { csv: ['main_horizon_attributes.csv', 'main_horizon_derived_attributes.csv'], what: 'superfici' }
+  };
+
   const CSV = {
     'main_fault_attributes.csv': { cols: ['id', 'code_model', 'name_fault', 'name_model', 'name_system', 'type_fault', 'color_fault', 'color_tone', 'evaluation_method', 'observation_method', 'active_fault', 'seismogenic_fault', 'capable_fault'], len: { code_model: 4, name_fault: 15, name_model: 15, name_system: 15 } },
     'main_fault_derived_attributes.csv': { cols: ['id', 'code_model', 'mean_dip_azimuth', 'mean_dip_azimuth_uom', 'mean_dip', 'mean_dip_uom', 'mean_strike', 'mean_strike_uom'], len: { code_model: 4 } },
@@ -227,7 +233,7 @@
     return (o.mesh = { miss, degen, idx: idx.subarray(0, k) });
   }
   // correzioni su un .ts grande: un blocco di righe alla volta, scritto in un unico vettore di byte
-  function fixBig(bytes, hdr, atom) {
+  function fixBig(bytes, hdr, atom, file) {
     const bom = bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF, utf8 = utf8ok(bytes), b = bom && utf8 ? bytes.subarray(3) : bytes, N = b.length, ch = [];
     const cr = b.indexOf(13) >= 0; let hi = 0, at = null, hf = null;
     if (!utf8) ch.push('convertito in UTF-8'); if (bom && utf8) ch.push('tolto il BOM'); if (cr) ch.push('fine riga LF');
@@ -239,7 +245,7 @@
     }
     let nAtom = 0;
     if (atom) { const r = readBig(bytes), refs = new Set(), al = r.text.split('\n').map(l => l.trim()).filter(l => /^P?ATOM\b/.test(l)); al.forEach(l => refs.add(l.split(/\s+/)[2])); nAtom = al.length; at = atomFixer(refs); }
-    if (hdr) hf = headerFixer();
+    if (hdr) hf = headerFixer(file);
     if (!utf8) for (let i = 0; i < N; i++) if (b[i] > 127) hi++;
     const out = new Uint8Array(N + 2 * hi + 120 * nAtom + 1024), enc = new TextEncoder(), td = new TextDecoder(utf8 ? 'utf-8' : 'windows-1252', { ignoreBOM: true }); let k = 0;
     for (let i = 0; i < N;) {
@@ -253,19 +259,55 @@
     if (hf && hf.n()) ch.push(`intestazioni GOCAD sistemate (${hf.n()})`); if (at && at.n()) ch.push(`${at.n()} righe ATOM trasformate in VRTX`);
     return { bytes: out.subarray(0, k), ch };
   }
-  // intestazioni GOCAD come le legge Geo-IT3D: 'name:ID' senza spazi, '}' su una riga a sé
-  function headerFixer() {
-    let inH = false, c = 0;
-    return { n: () => c, line: l => {
+  // righe dell'intestazione di un oggetto (fra 'GOCAD TSurf' e i vertici). Di HEADER { … } Geo-IT3D usa solo 'name', e le altre righe
+  // descrittive non le legge: si possono togliere. Non si toccano i dati (parola seguita da numeri) né ciò che somiglia a una riga prevista
+  const dataLike = s => /^\S+\s+[+-]?\d+\s+[+-]?[\d.]+/.test(s);
+  const nearKW = s => { const w = s.split(/\s+/)[0].toUpperCase(); return KW.header.concat(KW.coord, KW.conn).some(k => k.toUpperCase() === w || (w.length > 4 && lev(k.toUpperCase(), w) <= 2)); };
+  const extraHdr = s => !dataLike(s) && !nearKW(s) && !/^[{}]/.test(s);
+  const HNAME = /^\*?name\s*[:=]\s*(.*)$/i, HKEEP = /^\*(visible|solid\*color):[^:]*$/;
+  // riga che sta dopo il blocco HEADER: se la si incontra prima di '}', la parentesi manca
+  const bodyLine = s => !/:/.test(s) && (dataLike(s) || /^(GOCAD|NAME|AXIS_|ZPOSITIVE|END|PROPERT|PROP_|NO_DATA|ESIZES|UNITS|TFACE|VRTX|PVRTX|TRGL|GEOLOGICAL|STRATIGRAPHIC)/.test(s));
+  // intestazioni GOCAD come le legge Geo-IT3D: 'GOCAD TSurf 1', 'HEADER {', 'name:ID', '}', ognuno su una riga, senza righe che non servono
+  function headerFixer(file) {
+    const dem = file === 'dem.ts'; let st = '', buf = [], c = 0; // st: '' fuori, 'obj' fra GOCAD e i vertici, 'wait' dopo HEADER senza '{', 'in' dentro HEADER, 'skip' dentro PROPERTY_CLASS_HEADER
+    let seen = false;
+    const block = () => {
+      const keep = []; let names = 0;
+      for (const l of buf) {
+        const s = l.trim(), m = HNAME.exec(s);
+        if (m) { const v = m[1].trim().replace(/^(["'])(.*)\1$/, '$2').trim(); if (v) { keep.push('name:' + v); names++; } }
+        else if (HKEEP.test(s)) keep.push(s);
+      }
+      if (!names && dem) keep.unshift('name:dem');
+      return ['HEADER {', ...keep, '}'].join('\n');
+    };
+    let orig = [];
+    const close = tail => { const b = block(); if (b !== orig.join('\n')) c++; buf = []; orig = []; st = 'obj'; seen = true; return tail === undefined ? b : b + '\n' + tail; };
+    const line = l => {
+      if (st === '' && /^[VPTAE]/.test(l)) return l; // vertici e triangoli: la quasi totalità delle righe
       const s = l.trim();
-      if (/^HEADER\s*\{\s*$/.test(s) || (/^PROPERTY_CLASS_HEADER\b.*\{/.test(s) && !s.includes('}'))) { inH = true; return l; }
-      if (!inH) return l;
-      if (s.includes('}')) { inH = false; if (/name\s*:/.test(s)) { c++; const kv = s.replace(/\}\s*$/, '').trim(); return kv.replace(/^name\s*:\s*/, 'name:') + '\n}'; } return l; }
-      // righe vuote e commenti senza ':' dentro l'intestazione: il lettore di Geo-IT3D si fermerebbe
-      if (s === '' || (s.startsWith('#') && !s.includes(':'))) { c++; return null; }
-      if (/^name\s*:/.test(s)) { const v = 'name:' + s.replace(/^name\s*:\s*/, ''); if (v !== l) c++; return v; }
+      if (st === 'skip') { if (s.includes('}')) st = 'obj'; return null; }
+      if (st === 'wait') { orig.push(l); if (s === '') return null; st = 'in'; if (s[0] === '{') { const r = s.slice(1).trim(); if (!r) return null; return inside(r); } return inside(s, l); }
+      if (st === 'in') { orig.push(l); return inside(s, l); }
+      if (/^gocad\s/i.test(s)) {
+        st = 'obj'; seen = false; const v = s.replace(/^gocad\s+tsurf\b/i, 'GOCAD TSurf');
+        if (v !== s) c++; return v !== s ? v : l;
+      }
+      if (st !== 'obj') return l;
+      const h = /^HEADER\s*(\{?)(.*)$/.exec(s);
+      if (h && !seen) { orig.push(l); buf = []; if (!h[1] && !h[2].trim()) { st = 'wait'; return null; } st = 'in'; return h[2].trim() ? inside(h[2].trim()) : null; }
+      if (/^(TFACE|P?VRTX|P?ATOM|TRGL|TETRA|END$)/.test(s)) { st = ''; if (dem && !seen) { c++; return 'HEADER {\nname:dem\n}\n' + l; } return l; }
+      if (/^PROPERTY_CLASS_HEADER\b/.test(s)) { c++; if (s.includes('{') && !s.includes('}')) st = 'skip'; return null; }
+      if (s && !/^(#|\/\/)/.test(s) && !KW.header.concat(KW.special).some(k => s.startsWith(k)) && !s.startsWith('END') && extraHdr(s)) { c++; return null; }
       return l;
-    } };
+    };
+    const inside = (s, l) => {
+      const k = s.indexOf('}');
+      if (k >= 0) { if (s.slice(0, k).trim()) buf.push(s.slice(0, k)); const r = s.slice(k + 1).trim(); return close(r || undefined); }
+      if (bodyLine(s)) { orig.pop(); orig.push(null); const b = close(), r = line(l === undefined ? s : l); return r === null ? b : b + '\n' + r; }
+      buf.push(s); return null;
+    };
+    return { n: () => c, line };
   }
   // ATOM id rif → VRTX id x y z con le coordinate del vertice rif (stessa geometria, leggibile da Geo-IT3D); refs: i soli vertici da ricordare
   function atomFixer(refs) {
@@ -281,19 +323,21 @@
   }
 
   function checkKeywords(text, nums) {
-    const errs = [], seen = new Set(); let sec = null;
+    const errs = [], seen = new Set(); let sec = null, blk = false, pre = false; // blk: dentro HEADER { … }; pre: prima dei vertici dell'oggetto
     const sw = (s, arr) => arr.some(k => s.startsWith(k));
     const lines = text.split(/\r?\n/);
     for (let n = 0; n < lines.length; n++) {
       const s = lines[n].trim();
+      if (/^HEADER\b/.test(s)) blk = true; else if (blk && (s.includes('}') || bodyLine(s))) blk = false;
       if (!s || ['{', '}', '#', '//'].some(c => s.startsWith(c)) || ['END', 'PROPERTIES', 'ESIZES'].includes(s)) continue;
       if (sw(s, KW.special)) continue;
       if (s.startsWith('GOCAD')) sec = 'header'; else if (sw(s, KW.coord)) sec = 'coord'; else if (sw(s, KW.conn)) sec = 'conn'; else if (s.startsWith('END')) sec = null;
+      if (sec) pre = sec === 'header';
       const w = s.split(/\s+/)[0];
       const allowed = sec === 'header' ? KW.header : sec === 'coord' ? KW.coord : sec === 'conn' ? KW.conn : null;
       const where = { header: "nell'intestazione dell'oggetto", coord: 'fra i vertici (VRTX)', conn: 'fra i triangoli (TRGL)' }[sec];
-      if (allowed && !sw(s, allowed)) { const k = sec + w; if (!seen.has(k)) { seen.add(k); errs.push({ w, line: nums ? nums[n] : n + 1, msg: `la riga comincia con '${w}', che non è ammesso ${where}` }); } }
-      if (!sw(s, KW.header.concat(KW.coord, KW.conn, KW.special)) && !sw(s, ['*', 'PROPERTY', 'SOLID']) && !seen.has('?' + w) && !(allowed && seen.has(sec + w))) { seen.add('?' + w); errs.push({ w, line: nums ? nums[n] : n + 1, msg: `la riga comincia con '${w}', che non fa parte del formato TSurf previsto` }); }
+      if (allowed && !sw(s, allowed)) { const k = sec + w; if (!seen.has(k)) { seen.add(k); errs.push({ w, line: nums ? nums[n] : n + 1, hdr: pre && (blk || extraHdr(s)), msg: `la riga comincia con '${w}', che non è ammesso ${where}` }); } }
+      if (!sw(s, KW.header.concat(KW.coord, KW.conn, KW.special)) && !sw(s, ['*', 'PROPERTY', 'SOLID']) && !seen.has('?' + w) && !(allowed && seen.has(sec + w))) { seen.add('?' + w); errs.push({ w, line: nums ? nums[n] : n + 1, hdr: pre && (blk || extraHdr(s)), msg: `la riga comincia con '${w}', che non fa parte del formato TSurf previsto` }); }
     }
     return errs;
   }
@@ -361,13 +405,24 @@
     for (const f of input) { const b = base(f.path); if (!b || b.startsWith('.') || /__MACOSX/.test(f.path)) continue; if (byName[b]) extra.push({ name: b, dup: true }); else byName[b] = f; }
 
     /* 1. file */
-    const s1 = sec('file', 'File obbligatori', 'Gli 11 file richiesti, con i nomi esatti, nella stessa cartella.');
+    const s1 = sec('file', 'File del pacchetto', 'I file richiesti, con i nomi esatti, nella stessa cartella. faults.ts e horizons.ts possono mancare se il modello non ha faglie o superfici; quando ci sono, servono anche le loro tabelle CSV.');
     const others = Object.keys(byName).filter(n => !REQUIRED.includes(n) && !OPTIONAL[n]);
     const renamed = {};
-    for (const r of REQUIRED) {
+    const simTo = r => others.filter(o => o.toLowerCase() === r.toLowerCase() || lev(o, r) <= 3);
+    // file che possono mancare: solo un avviso, perché potrebbero essere stati dimenticati
+    R.absent = [];
+    for (const [ts, g] of Object.entries(MAYBE)) {
+      if (byName[ts] || simTo(ts).length) continue;
+      const have = g.csv.filter(c => byName[c]), odd = others.filter(o => /\.ts$/i.test(o));
+      R.absent.push(ts, ...g.csv.filter(c => !byName[c] && !simTo(c).length));
+      add(s1, 'warn', ts, `Il file non c'è. ` + (have.length ? `Nel pacchetto però ${have.length === 1 ? `c'è la sua tabella ${have[0]}` : `ci sono le sue tabelle (${have.join(', ')})`}: è probabile che sia stato dimenticato.` : `È ammesso solo se il modello non ha ${g.what}: in quel caso non servono neanche le sue tabelle CSV.`) + (odd.length ? ` Fra i file caricati c'è ${list(odd)}, che non riconosco: potrebbe essere lui.` : ''),
+        { extra: true, how: `Se il modello ha delle ${g.what}, aggiungi ${ts}${have.length === g.csv.length ? '' : ` e ${have.length ? 'le tabelle che mancano' : 'le sue tabelle'} (${g.csv.filter(c => !byName[c]).join(', ')})`}. Se non ne ha, ${have.length ? `togli anche ${have.join(', ')}` : 'non devi fare niente'}. Il notebook Python invece lo segnala ancora come file mancante.` });
+    }
+    R.need = REQUIRED.filter(r => !R.absent.includes(r));
+    for (const r of R.need) {
       if (byName[r]) { add(s1, 'ok', r, 'Presente'); continue; }
-      const sim = others.filter(o => o.toLowerCase() === r.toLowerCase() || lev(o, r) <= 3).slice(0, 3);
-      add(s1, 'err', r, 'File mancante' + (sim.length ? `. Forse è ${list(sim)}? Rinominalo esattamente "${r}".` : ''), { fix: sim.length === 1 ? { rename: [sim[0], r] } : null });
+      const sim = simTo(r).slice(0, 3), own = Object.keys(MAYBE).find(k => MAYBE[k].csv.includes(r) && byName[k]);
+      add(s1, 'err', r, 'File mancante' + (sim.length ? `. Forse è ${list(sim)}? Rinominalo esattamente "${r}".` : own ? `: serve perché nel pacchetto c'è ${own}.` : ''), { fix: sim.length === 1 ? { rename: [sim[0], r] } : null });
       if (sim.length === 1 && !renamed[sim[0]]) renamed[sim[0]] = r;
     }
     others.forEach(o => renamed[o] ? add(s1, 'warn', null, `File non previsto: '${o}'. Sembra ${renamed[o]} con il nome sbagliato.`, { fix: { rename: [o, renamed[o]] } }) : add(s1, 'warn', null, `File non previsto: '${o}'. Non serve al visualizzatore: puoi toglierlo dal pacchetto.`));
@@ -433,9 +488,15 @@
     const s4 = sec('numeri', 'Valori numerici e unità', 'Giaciture intere in gradi (deg), rigetti decimali in millimetri (mm), rake e pitch interi in gradi.');
     const num = v => !isNA(v) && /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(v.trim());
     const intLike = v => num(v) && Number.isInteger(Number(v));
+    // scritture usate al posto di un dato che manca: nelle colonne numeriche la cella va lasciata vuota (linee guida §3.2, notebook e Geo-IT3D)
+    const noData = v => /^(n\.?\s?[dacr]\.?|n\/[dac]|nodata|no data|non (disponibile|determinato|definito|noto)|sconosciuto|unknown|-+|–|—|\?+|\.+)$/i.test(v.trim()) || !v.trim();
     const numCheck = (n, fields, test, what, uomFields, uom, how) => {
       const t = T[n]; if (!t) return; let errs = 0;
-      for (const c of fields) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !isNA(o[c]) && !test(o[c])); if (b.length) { errs++; add(s4, 'err', n, ...column(c, `un valore non è ${what[0]}`, `valori non sono ${what[1]}`, b, { how })); } }
+      for (const c of fields) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !isNA(o[c]) && !test(o[c])); if (!b.length) continue; errs++;
+        const nd = b.filter(o => noData(o[c])), all = nd.length === b.length, w = [...new Set(nd.map(o => o[c]))];
+        const [msg, ext] = column(c, `un valore non è ${what[0]}`, `valori non sono ${what[1]}`, b, all ? { fix: { replace: [n, c, Object.fromEntries(w.map(v => [v, '']))] } } : { how: nd.length ? `Dove il dato manca (${w.map(v => `'${v}'`).join(', ')}) cancella il testo e lascia la cella vuota. Per gli altri valori: ${how[0].toLowerCase() + how.slice(1).replace(" Se il dato manca lascia la cella vuota.", "")}` : how });
+        if (all) { const s = 'Se il dato non si conosce la cella va lasciata vuota: \'nd\' è ammesso solo in altre colonne.'; if (ext.more) ext.more = ext.more.concat(s); add(s4, 'err', n, ext.more ? msg : `${msg} ${s}`, ext); } else add(s4, 'err', n, msg, ext);
+      }
       for (const c of uomFields) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !isNA(o[c]) && o[c].toUpperCase() !== uom.toUpperCase()); if (b.length) { errs++; const syn = SYN[uom], m = {}; b.forEach(o => { if (syn.includes(o[c].trim().toLowerCase())) m[o[c]] = uom; }); const ok = b.every(o => m[o[c]]); add(s4, 'err', n, ...column(c, `l'unità di misura deve essere '${uom}', ma c'è un valore diverso`, `unità di misura diverse da '${uom}'`, b, ok ? { fix: { replace: [n, c, m] } } : { how: `Qui si scrive solo '${uom}'. Attenzione: se i valori sono in un'altra unità, vanno prima convertiti in ${uom === 'mm' ? 'millimetri' : 'gradi'}.` })); } }
       for (const c of uomFields) { if (t.H.includes(c) && t.rows.length && t.rows.every(o => isNA(o[c]))) { errs++; add(s4, 'err', n, `La colonna '${c}' è tutta vuota e il notebook si ferma quando la legge. Ci va scritto '${uom}', anche dove il valore manca.`, { fix: { fillUom: [n, c, uom] } }); } }
       return errs;
@@ -507,6 +568,11 @@
     const srf = idSets['main_horizon_attributes.csv'], unt = idSets['main_unit_attributes.csv'];
     const refCheck = (n, cols, set, what) => { const t = T[n]; if (!t || !set) return; for (const c of cols) { if (!t.H.includes(c)) continue; const b = t.rows.filter(o => !isNA(o[c]) && /^[A-Z]{3}_\d{4}_\d{3}$/.test(o[c]) && !set.has(o[c])); if (b.length) add(s6, 'warn', n, ...column(c, `un ID non esiste fra ${what}`, `ID non esistono fra ${what}`, b, { extra: true, how: `Controlla che l'ID in '${c}' sia scritto bene. Se è giusto, aggiungi la riga che manca.` })); } };
     refCheck('main_unit_attributes.csv', ['id_surface_top', 'id_surface_bottom'], srf, 'le superfici di main_horizon_attributes.csv');
+    // horizons.ts e la sua tabella mancano, ma le unità citano delle superfici: di solito sono stati dimenticati
+    if (R.absent.includes('horizons.ts') && !srf && T['main_unit_attributes.csv']) {
+      const t = T['main_unit_attributes.csv'], cite = [...new Set(t.rows.flatMap(o => [o.id_surface_top, o.id_surface_bottom]).filter(v => /^SRF_\d{4}_\d{3}$/.test(v || '')))];
+      if (cite.length) add(s6, 'warn', 'main_unit_attributes.csv', `Le unità citano ${PL(cite.length, 'una superficie', 'superfici')} (${list(cite)}), ma nel pacchetto non ci sono horizons.ts e la sua tabella: forse li hai dimenticati.`, { extra: true, ids: cite, how: "Aggiungi horizons.ts e le tabelle main_horizon_*.csv. Se le superfici non sono state modellate, scrivi 'nd' al posto del loro ID." });
+    }
     refCheck('main_horizon_attributes.csv', ['id_ref_unit_up', 'id_ref_unit_down'], unt, 'le unità di main_unit_attributes.csv');
 
     /* 7. codici */
@@ -541,8 +607,8 @@
     for (const n of ['dem.ts', 'faults.ts', 'horizons.ts', 'units.ts']) {
       if (!txt[n]) continue;
       const text = txt[n].text, objs = txt[n].objs || parseTS(text); let e = 0;
-      if (!objs.length) { add(s8, 'err', n, "Non trovo nessuna geometria: nessun oggetto ha la riga 'name:'.", { how: `${GOCAD[n] ? `Ogni geometria comincia con la riga 'GOCAD TSurf 1' e ha nell'intestazione il suo nome, uguale all'id del CSV: per esempio 'name:${GOCAD[n].pfx}_0001_001'` : "Il file comincia con la riga 'GOCAD TSurf 1' e ha nell'intestazione il nome della topografia, che è 'name:dem'"}. Se il file è vuoto o binario, esporta di nuovo in formato GOCAD TSurf di testo.` }); continue; }
-      for (const k of checkKeywords(text, txt[n].nums).slice(0, 20)) { e++; add(s8, 'err', n, `Riga ${k.line}: ${k.msg}.`, Object.assign({ how: keywordHelp(k.w, k.line) }, /^P?ATOM$/.test(k.w) ? { fix: { tsatom: n } } : {})); }
+      if (!objs.length) { const f = headerFixer(n), can = parseTS(text.split(/\r?\n/).map(f.line).filter(l => l !== null).join('\n')).length; if (can) { add(s8, 'err', n, "Non trovo nessuna geometria: l'intestazione degli oggetti è scritta male e il nome non si legge.", { fix: { tshdr: n } }); continue; } add(s8, 'err', n, "Non trovo nessuna geometria: nessun oggetto ha la riga 'name:'.", { how: `${GOCAD[n] ? `Ogni geometria comincia con la riga 'GOCAD TSurf 1' e ha nell'intestazione il suo nome, uguale all'id del CSV: per esempio 'name:${GOCAD[n].pfx}_0001_001'` : "Il file comincia con la riga 'GOCAD TSurf 1' e ha nell'intestazione il nome della topografia, che è 'name:dem'"}. Se il file è vuoto o binario, esporta di nuovo in formato GOCAD TSurf di testo.` }); continue; }
+      for (const k of checkKeywords(text, txt[n].nums).slice(0, 20)) { e++; add(s8, 'err', n, `Riga ${k.line}: ${k.msg}.`, Object.assign({ how: keywordHelp(k.w, k.line) }, /^P?ATOM$/.test(k.w) ? { fix: { tsatom: n } } : k.hdr ? { fix: { tshdr: n } } : {})); }
       let nv = 0, nt = 0; const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
       for (const o of objs) {
         nv += o.ids.length; nt += o.tri.length;
@@ -711,44 +777,67 @@
         if (txt[n].cr || /\r/.test(text)) { probs.push('le righe finiscono alla maniera di Windows (CRLF): il nome dell\'oggetto verrebbe letto con un carattere in più'); fixable.push(1); }
         if (/^\s*GOCAD\s+TSolid/m.test(text)) probs.push('ci sono volumi TSolid (tetraedri): Geo-IT3D legge solo superfici TSurf, quindi esporta la superficie che racchiude il volume');
         const first = lines.map(l => l.trim()).find(s => s && !s.startsWith('#'));
-        if (first && !/^GOCAD\s/.test(first)) probs.push(`la prima riga utile è '${first.slice(0, 30)}' invece di 'GOCAD TSurf 1'`);
-        let obj = null, inH = false;
-        const objs = [];
+        if (first && !/^gocad\s/i.test(first)) probs.push(`la prima riga utile è '${first.slice(0, 30)}' invece di 'GOCAD TSurf 1'`);
+        let obj = null, inH = false, wait = false, hn = 0;
+        const objs = [], isDem = n === 'dem.ts';
+        // can: si corregge togliendo o riscrivendo la riga, perché dell'intestazione conta solo il nome
+        const bad = (msg, can) => { if (hn++ < 200) { probs.push(msg); if (can) fixable.push(1); } };
+        const name = (s, k) => {
+          const m = HNAME.exec(s), v = m && m[1].trim().replace(/^(["'])(.*)\1$/, '$2').trim(); if (!m) return false;
+          if (v) obj.name = v; return true;
+        };
         lines.forEach((raw, k) => {
           if (nums) k = nums[k] - 1;
-          const l = raw.replace(/\r$/, ''), s = l.trim();
-          if (/^GOCAD\s/.test(s)) { obj = { line: k + 1, hdr: false, tface: 0, name: null, end: false, atom: 0 }; objs.push(obj); inH = false; return; }
+          const l = raw.replace(/\r$/, ''); let s = l.trim();
+          if (/^gocad\s/i.test(s)) { obj = { line: k + 1, hdr: false, tface: 0, name: null, end: false, atom: 0 }; objs.push(obj); if (inH) bad(`riga ${k + 1}: manca la '}' che chiude l'intestazione`, true); inH = wait = false; if (/^gocad\s+tsurf\b/i.test(s) && !s.startsWith('GOCAD TSurf')) bad(`riga ${k + 1}: '${s.slice(0, 30)}' va scritto esattamente 'GOCAD TSurf 1'`, true); return; }
           if (!obj) return;
-          if (/^HEADER\s*\{/.test(s)) { obj.hdr = true; inH = true; if (s.replace(/^HEADER\s*\{/, '').trim()) { probs.push(`riga ${k + 1}: l'intestazione deve andare a capo dopo 'HEADER {'`); } return; }
+          if (wait) { if (!s) return; wait = false; inH = true; bad(`riga ${k + 1}: la '{' va sulla stessa riga di 'HEADER'`, true); if (s === '{') return; s = s.replace(/^\{\s*/, ''); }
+          else if (!inH && !obj.hdr && /^HEADER\s*(\{|$)/.test(s)) {
+            obj.hdr = true; if (!s.includes('{')) { wait = true; return; }
+            inH = true; const r = s.replace(/^HEADER\s*\{/, '').trim(); if (!r) return;
+            bad(`riga ${k + 1}: l'intestazione deve andare a capo dopo 'HEADER {'`, true); const q = r.indexOf('}'); name((q < 0 ? r : r.slice(0, q)).trim(), k); if (q >= 0) inH = false; return;
+          }
           // anche i blocchi PROPERTY_CLASS_HEADER passano dallo stesso lettore dell'intestazione
-          if (/^PROPERTY_CLASS_HEADER\b.*\{/.test(s)) { inH = !s.includes('}'); return; }
+          if (/^PROPERTY_CLASS_HEADER\b.*\{/.test(s)) { inH = s.includes('}') ? false : 'prop'; return; }
+          if (inH === 'prop') { if (s.includes('}')) inH = false; else if ((l.match(/:/g) || []).length !== 1) bad(`riga ${k + 1}: in PROPERTY_CLASS_HEADER ogni riga deve essere 'chiave:valore'`, true); return; }
           if (inH) {
             // il parser di Geo-IT3D smette di leggere alla riga che contiene '}': se c'è anche il nome, il nome si perde
-            if (s.includes('}')) { inH = false; if (/name\s*:/.test(s)) { probs.push(`riga ${k + 1}: il nome e la '}' sono sulla stessa riga, il nome non verrebbe letto`); fixable.push(1); } return; }
-            // ogni riga dell'intestazione viene divisa in chiave:valore, anche le righe vuote e i commenti
-            if (s === '' || (s.startsWith('#') && !s.includes(':'))) { probs.push(`riga ${k + 1}: ${s ? 'commento' : 'riga vuota'} dentro l'intestazione`); fixable.push(1); return; }
-            const nc = (l.match(/:/g) || []).length;
-            if (nc !== 1) probs.push(`riga ${k + 1}: nell'intestazione ogni riga deve essere 'chiave:valore', con un solo ':' (ora è '${s.slice(0, 40)}')`);
-            else if (/^\s*name\s*:/.test(l) && l !== 'name:' + l.split(':')[1].trim()) { probs.push(`riga ${k + 1}: '${s}' ha spazi intorno al nome, che Geo-IT3D legge come parte dell'ID`); fixable.push(1); }
-            return;
+            if (s.includes('}')) { inH = false; const r = s.slice(0, s.indexOf('}')).trim(); if (r && name(r, k)) bad(`riga ${k + 1}: il nome e la '}' sono sulla stessa riga, il nome non verrebbe letto`, true); return; }
+            if (bodyLine(s)) { inH = false; bad(`riga ${k + 1}: manca la '}' che chiude l'intestazione`, true); }
+            else {
+              // ogni riga dell'intestazione viene divisa in chiave:valore, anche le righe vuote e i commenti
+              if (s === '' || (s.startsWith('#') && !s.includes(':'))) { bad(`riga ${k + 1}: ${s ? 'commento' : 'riga vuota'} dentro l'intestazione`, true); return; }
+              const isN = name(s, k), nc = (l.match(/:/g) || []).length;
+              if (isN && /[:=].*:/.test(s)) bad(`riga ${k + 1}: il nome contiene ':' ('${s.slice(0, 40)}'), che lì non è ammesso`, false);
+              else if (isN && l !== 'name:' + obj.name) bad(`riga ${k + 1}: '${s.slice(0, 40)}' va scritto 'name:${obj.name || 'ID'}', senza spazi, perché Geo-IT3D legge tutto come parte dell'ID`, !!obj.name || isDem);
+              else if (!isN && nc !== 1) bad(`riga ${k + 1}: nell'intestazione ogni riga deve essere 'chiave:valore', con un solo ':' (ora è '${s.slice(0, 40)}')`, true);
+              return;
+            }
           }
+          const ax = /^(ZPOSITIVE|AXIS_UNIT)\s+(.+)$/.exec(s); if (ax) { if (ax[1] === 'ZPOSITIVE') obj.z = ax[2].replace(/["']/g, '').trim(); else obj.u = ax[2].replace(/["',]/g, ' ').trim().split(/\s+/); return; }
           if (/^TFACE\b/.test(s)) obj.tface++;
           else if (/^P?ATOM\b/.test(s)) obj.atom++;
           else if (/^END$/.test(s)) obj.end = true;
         });
-        const noHdr = objs.filter(o => !o.hdr);
-        if (noHdr.length) probs.push(`${noHdr.length} oggetti senza blocco 'HEADER { … }' (es. riga ${noHdr[0].line})`);
+        const noHdr = objs.filter(o => !o.hdr), noName = objs.filter(o => o.hdr && !o.name);
+        if (noHdr.length) { probs.push(`${PL(noHdr.length, 'un oggetto è senza', 'oggetti sono senza')} blocco 'HEADER { … }' (es. riga ${noHdr[0].line})`); if (isDem) fixable.push(1); }
+        if (noName.length) { probs.push(`${PL(noName.length, "un oggetto non ha il nome nell'intestazione", "oggetti non hanno il nome nell'intestazione")} (es. quello che inizia alla riga ${noName[0].line})`); if (isDem) fixable.push(1); }
         // ATOM: il lettore di Geo-IT3D non le registra come vertici e si ferma sui triangoli che le usano
         const atoms = objs.reduce((a, o) => a + o.atom, 0);
         if (atoms) { probs.push(atoms === 1 ? "c'è una riga ATOM, che non sa interpretare" : `ci sono ${atoms} righe ATOM, che non sa interpretare`); fixable.push(1); }
         if (probs.length) add(s11, 'warn', n, probs.length === 1 ? `Geo-IT3D non riuscirebbe a leggere questo file: ${probs[0]}.` : `Geo-IT3D non riuscirebbe a leggere questo file, per ${probs.length} motivi:`, Object.assign(probs.length > 1 ? { more: probs.slice(0, 6).concat(probs.length > 6 ? [`e altri ${probs.length - 6}`] : []) } : {}, fixable.length === probs.length ? { fix: { tshdr: n, tsatom: atoms ? n : null } } : { how: "Correggi le righe indicate con un editor di testo, oppure esporta di nuovo il file. Un'intestazione corretta è: 'GOCAD TSurf 1', poi 'HEADER {', poi '" + (GOCAD[n] ? `name:${GOCAD[n].pfx}_0001_001` : 'name:dem') + "', poi '}', ognuno su una riga." }, BL));
+        // linee guida §3.1: ZPOSITIVE può essere solo Elevation, AXIS_UNIT solo metri. Geo-IT3D non legge queste righe e prende i numeri come sono
+        const REF = '§3.1, pag. 8', which = a => `${PL(a.length, 'un oggetto', 'oggetti')} (es. ${list(a.map(o => o.name || `riga ${o.line}`), 3)})`;
+        const zBad = objs.filter(o => o.z && !/^elevation$/i.test(o.z)), uBad = objs.filter(o => o.u && (o.u.length !== 3 || o.u.some(v => v.toLowerCase() !== 'm')));
+        if (zBad.length) add(s11, 'warn', n, `ZPOSITIVE è '${zBad[0].z}' in ${which(zBad)}, ma le linee guida ammettono solo 'Elevation'. Geo-IT3D non legge questa riga: se le Z sono davvero profondità positive verso il basso, il modello viene caricato capovolto.`, { extra: true, ref: REF, how: "Guarda le Z dei vertici. Se crescono verso il basso, esporta di nuovo con le Z positive verso l'alto (cambiare solo la parola non basta). Se sono già quote sul livello del mare, scrivi 'ZPOSITIVE Elevation'." });
+        if (uBad.length) add(s11, 'warn', n, `AXIS_UNIT è '${uBad[0].u.join(' ')}' in ${which(uBad)}, ma le linee guida vogliono i metri per X, Y e Z. Geo-IT3D non legge questa riga e prende le coordinate come metri.`, { extra: true, ref: REF, how: "Se le coordinate sono in un'altra unità (piedi, chilometri) convertile ed esporta di nuovo. Se sono già in metri, scrivi 'AXIS_UNIT \"m\" \"m\" \"m\"'." });
         const noEnd = objs.filter(o => !o.end);
         if (noEnd.length) add(s11, 'warn', n, `${noEnd.length === 1 ? "Un oggetto non finisce con la riga 'END'" : `${noEnd.length} oggetti non finiscono con la riga 'END'`} (es. quello che inizia alla riga ${noEnd[0].line}): Geo-IT3D ${noEnd.length === 1 ? 'lo' : 'li'} scarterebbe senza avvisare.`, Object.assign({ how: "Dopo l'ultimo triangolo di ogni oggetto aggiungi una riga con scritto solo 'END'. Se mancano anche dei triangoli il file è stato tagliato: esportalo di nuovo." }, BL));
         const multi = objs.filter(o => o.tface > 1);
         if (multi.length) parts.push(`${multi.length === 1 ? 'un oggetto è diviso' : `${multi.length} oggetti sono divisi`} in più parti (blocchi TFACE): la vista 3D le mostra tutte, ma l'impronta sulla mappa, le quote minime e massime e le interrogazioni usano solo la prima`);
         if (n === 'dem.ts' && objs.length > 1) parts.push(`ci sono ${objs.length} oggetti: Geo-IT3D usa solo il primo come topografia`);
         if (parts.length) add(s11, 'warn', n, parts.join('; ') + '.', X);
-        if (!probs.length && !parts.length && !noEnd.length) add(s11, 'ok', n, 'Intestazioni GOCAD leggibili da Geo-IT3D', X);
+        if (!probs.length && !parts.length && !noEnd.length && !zBad.length && !uBad.length) add(s11, 'ok', n, 'Intestazioni GOCAD leggibili da Geo-IT3D', X);
       }
       // geometrie: Geo-IT3D lavora in EPSG 6708 dentro un'area fissa, e per ogni oggetto calcola l'impronta in pianta (un poligono)
       const EXT = [-331278.39, 3846440.97, 865258.04, 5256332.65];
@@ -811,9 +900,9 @@
     }
 
     // a ogni problema il punto delle linee guida "Struttura della Banca Dati nazionale dei modelli geologici 3D"
-    for (const s of R.sections) for (const i of s.items) if (i.level !== 'ok') { const r = guideRef(s.id, i.file, i.msg, i.how); if (r) i.ref = r; }
+    for (const s of R.sections) for (const i of s.items) if (i.level !== 'ok' && !i.ref) { const r = guideRef(s.id, i.file, i.msg, i.how); if (r) i.ref = r; }
 
-    R.verdict = !REQUIRED.every(r => byName[r]) || R.stats.err ? 'err' : (R.stats.warn ? 'warn' : 'ok');
+    R.verdict = !R.need.every(r => byName[r]) || R.stats.err ? 'err' : (R.stats.warn ? 'warn' : 'ok');
     R.names = byName;
     return R;
   }
@@ -826,7 +915,7 @@
     for (const it of all) if (it.fix.rename) { const [a, b] = it.fix.rename; if (out[a] && !out[b]) { out[b] = out[a]; delete out[a]; log.push(`Rinominato '${a}' in '${b}'.`); } }
     const enc = new TextEncoder();
     for (const n of Object.keys(out).filter(n => n.endsWith('.csv') || n.endsWith('.ts') || n.endsWith('.json'))) {
-      if (isBig(n, out[n])) { const h = all.some(i => i.fix.tshdr === n), a = all.some(i => i.fix.tsatom === n), r = memo(out[n], 'fix' + h + a, () => fixBig(out[n], h, a)); if (r.ch.length) { out[n] = r.bytes; log.push(`${n}: ${r.ch.join(', ')}.`); } continue; }
+      if (isBig(n, out[n])) { const h = all.some(i => i.fix.tshdr === n), a = all.some(i => i.fix.tsatom === n), r = memo(out[n], 'fix' + h + a, () => fixBig(out[n], h, a, n)); if (r.ch.length) { out[n] = r.bytes; log.push(`${n}: ${r.ch.join(', ')}.`); } continue; }
       const d = decode(out[n]); let t = d.text; const ch = [];
       if (!d.utf8) ch.push('convertito in UTF-8'); if (d.bom) ch.push('tolto il BOM');
       if (/\r\n?/.test(t)) { t = t.replace(/\r\n?/g, '\n'); ch.push('fine riga LF'); }
@@ -838,7 +927,7 @@
         const fu = all.filter(i => i.fix.fillUom && i.fix.fillUom[0] === n);
         if (fu.length) { const p = parseCSV(t, ','), H = p.rows[0]; fu.forEach(i => { const k = H.indexOf(i.fix.fillUom[1]); p.rows.slice(1).forEach(r => { if (r.length > k && !(r[k] || '').trim()) r[k] = i.fix.fillUom[2]; }); }); t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('unità di misura nelle colonne vuote'); }
         const rp = all.filter(i => i.fix.replace && i.fix.replace[0] === n);
-        if (rp.length) { const p = parseCSV(t, ','), H = p.rows[0]; rp.forEach(i => { const k = H.indexOf(i.fix.replace[1]), m = i.fix.replace[2]; p.rows.slice(1).forEach(r => { if (r[k] in m) r[k] = m[r[k]]; }); ch.push(Object.entries(m).map(([a, b]) => `${i.fix.replace[1]} '${a}' → '${b}'`).join(', ')); }); t = p.rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; }
+        if (rp.length) { const p = parseCSV(t, ','), H = p.rows[0]; rp.forEach(i => { const k = H.indexOf(i.fix.replace[1]), m = i.fix.replace[2]; p.rows.slice(1).forEach(r => { if (r[k] in m) r[k] = m[r[k]]; }); ch.push(Object.entries(m).map(([a, b]) => `${i.fix.replace[1]} '${a}' → ${b === '' ? 'cella vuota' : `'${b}'`}`).join(', ')); }); t = p.rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; }
         const dec = all.find(i => i.fix.decimals && i.fix.decimals[0] === n);
         if (dec) { const p = parseCSV(t, ','), H = p.rows[0]; const ks = dec.fix.decimals[1].map(c => H.indexOf(c)); p.rows.slice(1).forEach(r => ks.forEach(k => { if (/^[+-]?\d+$/.test((r[k] || '').trim())) r[k] = r[k].trim() + '.0'; })); t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('rigetti con decimale'); }
         // celle singole (es. colore della faglia dal tipo): [file, colonna, [[riga, valore], …]]
@@ -847,7 +936,7 @@
         // virgolette inutili: Geo-IT3D le leggerebbe come parte del valore
         if (all.some(i => i.fix.unquote === n) && t.includes('"')) { const p = parseCSV(t, ','); if (!p.rows.some(r => r.some(v => /[,\n"]/.test(v)))) { t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('tolte le virgolette'); } }
       }
-      if (n.endsWith('.ts') && all.some(i => i.fix.tshdr === n)) { const f = headerFixer(); t = t.split('\n').map(f.line).filter(l => l !== null).join('\n'); if (f.n()) ch.push(`intestazioni GOCAD sistemate (${f.n()})`); }
+      if (n.endsWith('.ts') && all.some(i => i.fix.tshdr === n)) { const f = headerFixer(n); t = t.split('\n').map(f.line).filter(l => l !== null).join('\n'); if (f.n()) ch.push(`intestazioni GOCAD sistemate (${f.n()})`); }
       if (n.endsWith('.ts') && all.some(i => i.fix.tsatom === n)) { const f = atomFixer(); t = t.split('\n').map(f.line).join('\n'); if (f.n()) ch.push(`${f.n()} righe ATOM trasformate in VRTX`); }
       if (n === 'descriptor.json') { const js = all.filter(i => i.fix.json); if (js.length) { try { const j = JSON.parse(t.replace(/^\ufeff/, '')); js.forEach(i => { j[i.fix.json[0]] = i.fix.json[1]; ch.push(`${i.fix.json[0]} = ${JSON.stringify(i.fix.json[1])}`); }); t = JSON.stringify(j, null, 2) + '\n'; } catch (e) { } } }
       if (ch.length) { out[n] = enc.encode(t); log.push(`${n}: ${ch.join(', ')}.`); }
@@ -873,6 +962,6 @@
     return o;
   }
 
-  const API = { BIG: 32e6, validate, fix, report, templates, parseTS, parseCSV, decode, base, lev, REQUIRED, OPTIONAL, CSV, CODES, BOOL, IDS, DESCRIPTOR };
+  const API = { BIG: 32e6, validate, fix, report, templates, parseTS, parseCSV, decode, base, lev, REQUIRED, MAYBE, OPTIONAL, CSV, CODES, BOOL, IDS, DESCRIPTOR };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.GeoCheck = API;
 })(typeof self !== 'undefined' ? self : this);
