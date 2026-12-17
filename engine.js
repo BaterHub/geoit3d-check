@@ -468,8 +468,8 @@
       const hdrFix = Object.assign({ hdr: [n, P.data] }, sepFix, P.guess ? { guess: true } : {});
       T[n].plan = P; T[n].hdrFix = hdrFix;
       const q = a => a.map(c => `'${c}'`).join(', ');
-      // colonne mancanti o in più che non si sistemano da sole: la tabella del formato è stata modificata, conviene ripartire da quella (fmt: app.js aggiunge i link)
-      const oneCol = P.raw.length === 1, fmtTip = "Probabilmente la tabella del formato è stata modificata. La cosa più sicura è ripartire da quella originale: copia i tuoi valori ognuno nella sua colonna, senza aggiungere, togliere o rinominare colonne, e salva di nuovo il CSV.";
+      // colonne mancanti o in più che non si sistemano da sole: la tabella del format è stata modificata, conviene ripartire da quella (fmt: app.js aggiunge i link)
+      const oneCol = P.raw.length === 1, fmtTip = "Probabilmente la tabella del format è stata modificata. La cosa più sicura è ripartire da quella originale: copia i tuoi valori ognuno nella sua colonna, senza aggiungere, togliere o rinominare colonne, e salva di nuovo il CSV.";
       if (miss.length) {
         const m = P.miss, add2 = P.blank.length && P.blank.every(uomOf) ? (P.blank.length === 1 ? ` Viene aggiunta con l'unità '${uomOf(P.blank[0])}'.` : ' Vengono aggiunte con le unità previste.') : P.blank.length ? ` ${P.blank.length === 1 ? (m.length === 1 ? 'Viene aggiunta' : `Viene aggiunta '${P.blank[0]}'`) : 'Vengono aggiunte'} senza dati: ${P.blank.length === 1 ? 'compilala' : 'compilale'} se li hai.` : '';
         if (!m.length) add(s3, 'err', n, 'Le colonne non si riconoscono, perché il separatore è sbagliato.', { fix: sepFix });
