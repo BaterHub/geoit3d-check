@@ -79,7 +79,22 @@ a[target=_blank]:not(.btn)::after{content:"↗"/"";display:inline-block;margin-l
 .prog span{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .drop.loading .row{pointer-events:none;opacity:.5}
 .pkgwrap{margin-top:26px}
-#pkgProg .prog{max-width:none;margin-top:12px}
+/* avanzamento di correzioni e nuove verifiche: sempre in vista, qualunque sia il punto della pagina */
+#pkgProg .prog{position:fixed;z-index:60;left:50%;bottom:76px;transform:translateX(-50%);width:min(460px,calc(100vw - 32px));max-width:none;padding:14px 18px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 8px 30px rgba(0,0,0,.28)}
+.prog .bar{position:relative}
+/* il riflesso si muove anche mentre il calcolo tiene occupata la pagina */
+.prog .bar::after{content:'';position:absolute;inset:0;width:40%;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--accent) 75%,#fff),transparent);will-change:transform;animation:prog 1.3s linear infinite}
+@keyframes prog{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+@media(prefers-reduced-motion:reduce){.prog .bar::after{animation:none;opacity:0}}
+.prog[hidden]{display:none}
+.desc summary{cursor:pointer;font-weight:600}
+.dfs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;margin:12px 0 16px}
+.df{display:grid;gap:4px;align-content:start}.df.wide{grid-column:1/-1}.df label{font-weight:600;font-size:15px}
+.df input,.df textarea{width:100%;min-height:42px;padding:8px 11px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:15px}
+.df textarea{resize:vertical;field-sizing:content;min-height:76px}
+.df [aria-invalid]{border-color:var(--err)}.df input:focus-visible,.df textarea:focus-visible{outline:0;border-color:var(--accent);box-shadow:0 0 0 .2rem var(--accent-soft)}
+.df small{font-size:13.5px}.df .bad{color:var(--err)}.df .bad:empty{display:none}.df .lnk{margin:0;padding:0;font-size:inherit}
+@media(max-width:700px){.dfs{grid-template-columns:minmax(0,1fr)}}
 .pk>summary .pk-open{font-weight:600;color:var(--accent-ink)}
 .pk-in{padding:0 16px 16px}
 .pk-in h4{margin:16px 0 8px;font-size:1rem}

@@ -37,6 +37,9 @@ Le regole seguono il notebook Python; quelle in più sono segnate nel risultato 
 (ordine colonne, intervalli dei valori, riferimenti tra file, coerenza `code_model`, area rispetto al DEM,
 codifica dei file non CSV).
 
+Un file `.ts` oltre 1,5 GB (di solito un DEM troppo fitto) non sta nella memoria del browser: lo strumento non lo carica,
+spiega perché e come alleggerirlo, e controlla normalmente gli altri file.
+
 Differenze note del notebook Python (da correggere lì):
 - rifiuta le colonne di `main_fault_kinematics_attributes.csv` che contengono solo interi;
 - va in errore quando una colonna `*_uom` è tutta vuota;

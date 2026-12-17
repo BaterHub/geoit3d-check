@@ -22,10 +22,10 @@ const prog = {
     this.el.querySelector('i').style.width = p + '%'; this.el.setAttribute('aria-valuenow', Math.round(p));
     if (txt !== undefined) { this.el.querySelector('span').textContent = txt; this.el.setAttribute('aria-valuetext', txt); }
   },
-  hide() { clearTimeout(this.h); this.h = setTimeout(() => { this.el.hidden = true; }, 600); }
+  hide() { clearTimeout(this.h); this.h = setTimeout(() => { this.el.hidden = true; }, 900); }
 };
 const fmtMB = n => (n / 1048576).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' MB';
-const size = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' kB' : fmtMB(n);
+const size = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' kB' : n < 1e9 ? fmtMB(n) : (n / 1e9).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' GB';
 
 /* ---------- download: capability della pagina o link classico ---------- */
 (async () => { try { if (window.claude && window.claude.use) dl = await window.claude.use('downloads'); } catch (e) { dl = null; } })();
@@ -63,13 +63,26 @@ const readBytes = (f, on) => new Promise((res, rej) => {
   r.onprogress = e => on(e.loaded); r.onload = () => res(new Uint8Array(r.result)); r.onerror = () => rej(r.error || new Error('lettura non riuscita: ' + f.name));
   r.readAsArrayBuffer(f);
 });
+// oltre questa dimensione un .ts non si può tenere in memoria: se ne legge solo l'inizio e la verifica spiega perché (skip)
+const TOOBIG = 1.5e9, HEAD = 1 << 20;
+const tooBig = (path, n) => /\.ts$/i.test(path) && n > TOOBIG;
+const zipHead = e => new Promise((res, rej) => { // primi byte di un file nello ZIP, senza estrarlo tutto
+  const s = e.internalStream('uint8array'), a = []; let n = 0, end = false;
+  const fin = () => { if (end) return; end = true; const b = new Uint8Array(n); let k = 0; a.forEach(x => { b.set(x, k); k += x.length; }); res(b.slice(0, HEAD)); };
+  s.on('data', d => { if (end) return; a.push(d); n += d.length; if (n >= HEAD) { s.pause(); fin(); } }).on('error', rej).on('end', fin).resume();
+});
 // lettura con avanzamento: 0-80% per i byte letti (0-55% se c'è uno ZIP, poi 55-80% per l'estrazione)
 async function toInput(fileList) {
   const out = [], list = [...fileList], tot = list.reduce((s, f) => s + f.size, 0) || 1, hasZip = list.some(f => /\.zip$/i.test(f.name)), end = hasZip ? 55 : 80;
   let name = '', done = 0;
   for (const [k, f] of list.entries()) {
     const path = f.relPath || f.webkitRelativePath || f.name, lab = list.length > 1 ? `Lettura dei file: ${k + 1} di ${list.length}` : `Lettura di ${f.name}`;
-    const bytes = await readBytes(f, l => prog.set((done + l) / tot * end, `${lab} · ${fmtMB(done + l)} di ${fmtMB(tot)}`));
+    const small = async () => ({ path, bytes: new Uint8Array(await f.slice(0, HEAD).arrayBuffer()), skip: { size: f.size } });
+    if (tooBig(f.name, f.size)) { out.push(await small()); done += f.size; if (!name && path.includes('/')) name = path.split('/')[0]; continue; }
+    let bytes; try { bytes = await readBytes(f, l => prog.set((done + l) / tot * end, `${lab} · ${fmtMB(done + l)} di ${fmtMB(tot)}`)); } catch (e) {
+      if (/\.ts$/i.test(f.name) && f.size > 3e8) { out.push(await small()); done += f.size; continue; }
+      throw f.size > TOOBIG ? new Error(`${f.name} è troppo grande (${size(f.size)}) per essere aperto nel browser. Estrai lo ZIP e carica la cartella.`) : e;
+    }
     done += f.size; prog.set(done / tot * end);
     if (/\.zip$/i.test(f.name)) {
       if (!window.JSZip) { toast('Lettura ZIP non disponibile: carica i file singoli.'); continue; }
@@ -78,7 +91,9 @@ async function toInput(fileList) {
       const ents = Object.values(z.files).filter(e => !e.dir);
       for (const [i, e] of ents.entries()) {
         prog.set(end + i / ents.length * (80 - end), `Estrazione dallo ZIP: ${i + 1} di ${ents.length} · ${G.base(e.name)}`);
-        out.push({ path: e.name, bytes: await e.async('uint8array'), zip: f.name });
+        const sz = e._data && e._data.uncompressedSize >>> 0; // >>> 0: JSZip legge come negative le dimensioni oltre 2 GB
+        if (tooBig(e.name, sz)) { out.push({ path: e.name, bytes: await zipHead(e), zip: f.name, skip: { size: sz } }); continue; }
+        try { out.push({ path: e.name, bytes: await e.async('uint8array'), zip: f.name }); } catch (x) { if (!/\.ts$/i.test(e.name) || sz < 3e8) throw x; out.push({ path: e.name, bytes: await zipHead(e), zip: f.name, skip: { size: sz } }); }
       }
     } else { out.push({ path, bytes }); if (!name && path.includes('/')) name = path.split('/')[0]; }
   }
@@ -90,15 +105,22 @@ async function run(input, name, opt = {}) {
   busy(true);
   prog.set(Math.max(prog.now, 80), input.some(f => f.bytes.length > 3e8) ? 'Verifica delle regole: con un file così grande può volerci qualche decina di secondi…' : 'Verifica delle regole…'); await frame();
   try {
-    const R = G.validate(input, D), F = G.fix(input, R);
-    state = { input, name, R, F, date: new Date(), demo: !!opt.demo, applied: opt.keep && state ? state.applied : [], touched: !!opt.keep, fixed: !!opt.fixed, steps: opt.fixed && state ? state.steps : 0, fresh: opt.fixed && state ? state.fresh : [] };
+    let R, F;
+    try { R = G.validate(input, D); F = G.fix(input, R); } catch (e) {
+      // memoria esaurita: si rinuncia al .ts più pesante e si controlla il resto
+      const b = input.filter(f => !f.skip && /\.ts$/i.test(f.path) && f.bytes.length > 3e8).sort((x, y) => y.bytes.length - x.bytes.length)[0];
+      if (!b || !(e instanceof RangeError)) throw e;
+      input = input.map(f => f === b ? Object.assign({}, f, { bytes: f.bytes.slice(0, HEAD), skip: { size: f.bytes.length } }) : f);
+      R = G.validate(input, D); F = G.fix(input, R);
+    }
+    state = { input, name, R, F, date: new Date(), demo: !!opt.demo, applied: opt.keep && state ? state.applied : [], touched: !!opt.keep, fixed: !!opt.fixed, steps: opt.fixed && state ? state.steps : 0, fresh: opt.fixed && state ? state.fresh : [], draft: opt.keep && state ? state.draft : null, descOpen: !!(opt.keep && state && state.descOpen) };
     $('#demoNote').hidden = !opt.demo;
     filter = R.stats.err ? 'err' : 'all';
     render();
     $('#esito').hidden = false;
     prog.set(94, 'Preparazione dell\'anteprima 3D…'); await frame();
     try { build3d(); } catch (e) { console.warn(e); no3d(); }
-    prog.set(100, 'Fatto');
+    prog.set(100, opt.end || 'Fatto');
     if (!opt.demo) askDone();
     // se la guida è aperta prosegue da sola sull'esito e porta lei la pagina nel punto giusto
     if (!opt.keep && !(window.guidaEsito && window.guidaEsito(!!opt.demo))) $('#esito').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -126,19 +148,21 @@ async function pick(files, opt = {}) {
 // sistemato un problema se ne possono scoprire altri (es. con il separatore giusto si leggono le colonne): si corregge e si
 // ricontrolla finché resta qualcosa di automatico, così basta premere una volta
 async function applyAll() {
-  const before = manualKeys(state.R), done = [], list = F => Object.entries(F.files).map(([n, b]) => ({ path: n, bytes: b }));
-  prog.show($('#pkgProg')); busy(true); prog.set(20, 'Applico le correzioni automatiche…'); await frame();
+  const before = manualKeys(state.R), done = [], list = F => Object.entries(F.files).map(([n, b]) => ({ path: n, bytes: b })).concat(F.skipped);
+  prog.show($('#pkgProg')); busy(true); prog.set(10, `Applico ${state.F.log.length === 1 ? 'la correzione automatica' : `le ${state.F.log.length} correzioni automatiche`}…`); await frame();
   let F = state.F, input = list(F), steps = 0, R = state.R;
   for (; F.log.length && steps < 8; steps++) {
     const add = F.log.filter(l => !done.includes(l)); if (!add.length) break;
     done.push(...add); input = list(F);
-    prog.set(30 + steps * 6, 'Ricontrollo il pacchetto corretto…'); await frame();
-    R = G.validate(input, D); F = G.fix(input, R);
+    prog.set(Math.min(70, 25 + steps * 20), `Passaggio ${steps + 1}: ricontrollo il pacchetto corretto…`); await frame();
+    R = G.validate(input, D);
+    prog.set(prog.now + 10, `Passaggio ${steps + 1}: cerco altre correzioni automatiche…`); await frame(); F = G.fix(input, R);
   }
   const fresh = manualKeys(R).filter(k => !before.includes(k));
   state.applied = [...new Set(state.applied.concat(done))]; state.steps = steps; state.fresh = fresh;
-  await redo(input, true);
-  toast(`${done.length === 1 ? '1 correzione applicata' : `${done.length} correzioni applicate`}: ora puoi scaricare lo ZIP corretto`);
+  const n = done.length === 1 ? '1 correzione applicata' : `${done.length} correzioni applicate`;
+  await run(input, state.name, { keep: true, demo: state.demo, fixed: true, end: `Fatto: ${n}` });
+  toast(`${n}: ora puoi scaricare lo ZIP corretto`);
 }
 const manualKeys = R => R.sections.flatMap(s => s.items.filter(i => i.level !== 'ok' && !i.fix && (i.level === 'err' || i.block)).map(i => itemKey(s.id, i)));
 const redo = (input, fixed) => { prog.show($('#pkgProg')); return run(input, state.name, { keep: true, demo: state.demo, fixed }); };
@@ -197,6 +221,9 @@ const REF = {
   carg: ['§3.2, Tabelle 2 e 5', 'FAULT_N → 100 (rosso) · PLI1 → 18 con color_tone 100', 'FAULT_N → 800 (blu) · color_tone 1'],
   geoit3d: ['§4.1', 'ZIP con i file nella radice', 'ZIP con dentro una cartella']
 };
+const FMT_URL = 'https://progetto-carg.isprambiente.it/modelli3D/download/utilities/format_tabelle_geomod3D.zip';
+// dove prendere la struttura originale delle tabelle: il formato ufficiale (online) o il CSV vuoto creato qui (anche offline)
+const fmtHTML = files => `<a href="${FMT_URL}" target="_blank" rel="noopener" data-tip="Pacchetto ufficiale ISPRA (26 MB). Le tabelle da compilare sono in tabelle_attributes_v1.2.xlsx, una per foglio.">Scarica le tabelle del formato (.zip)</a> oppure solo la tabella vuota: ${files.map(f => `<button class="lnk" type="button" data-fmt="${esc(f)}">${esc(f)}</button>`).join(', ')}`;
 const LG_URL = 'https://doi.org/10.15161/oar.it/vyn6s-4ra91';
 const OBJ_RE =/\b(?:FLT|SRF|UNT)_\d{4}_\d{3}\b/g;
 let view = 'sec';
@@ -212,6 +239,7 @@ function render() {
   const warnLeft = all.filter(i => i.level === 'warn' && !i.fix && !i.block).length;
   if (R.verdict === 'err') V[1] = nAuto && nMan ? `${nAuto} ${nAuto === 1 ? 'si corregge' : 'si correggono'} in automatico, ${nMan} ${nMan === 1 ? 'va corretto' : 'vanno corretti'} a mano.` : nFix ? `${nFix === 1 ? 'Si corregge' : 'Si correggono tutti'} in automatico: applica le correzioni.` : manualItems.length === 1 ? 'Va corretto a mano: qui sotto trovi cosa fare.' : 'Vanno corretti a mano: qui sotto trovi cosa fare per ciascuno.';
   else if (nBlock) { V[0] = 'Conforme al notebook, ma Geo-IT3D non lo caricherebbe'; V[1] = `${nBlock} ${nBlock === 1 ? 'problema blocca' : 'problemi bloccano'} il caricamento nel visualizzatore: li trovi in "Caricamento in Geo-IT3D".`; V[2] = 'var(--warn)'; }
+  if (R.skipped.length && R.verdict !== 'err') { V[0] = 'Controllo incompleto'; V[1] = `${R.skipped.join(', ')}: file troppo grande, non controllato.${nBlock > R.skipped.length ? ' Ci sono anche altri problemi da risolvere prima del caricamento in Geo-IT3D.' : ' Negli altri file non ci sono errori.'}`; V[2] = 'var(--warn)'; }
   $('#vhead').style.setProperty('--c', V[2]);
   $('#vhead').innerHTML = `<p class="mute">${esc(name)} · ${state.input.length} file letti</p><h2>${esc(V[0])}</h2><p>${esc(V[1])}</p>`;
   const C = [['err', 'Errori', st.err, 'var(--err)', 'var(--errb)'], ['warn', 'Avvisi', st.warn, 'var(--warn)', 'var(--warnb)'], ['ok', 'Superate', st.ok, 'var(--ok)', 'var(--okb)']];
@@ -247,15 +275,20 @@ function planHTML(F, manualItems, warnLeft, nBlock, dl) {
   const ap = state.applied.filter(l => !F.log.includes(l)), out = [], short = s => s.length > 170 ? s.slice(0, 165).replace(/\s\S*$/, '') + '…' : s;
   const list = (a, n = 6) => `<ul>${a.slice(0, n).join('')}</ul>${a.length > n ? `<p>e altre ${a.length - n}.</p>` : ''}`;
   const ready = !manualItems.length && !F.log.length;
+  // file troppo grandi: in cima, perché il filtro sugli errori nasconderebbe l'avviso nell'elenco
+  for (const i of state.R.sections.flatMap(s => s.items).filter(i => i.skip)) out.push(`<section style="--c:var(--warn)"><h4>${esc(i.file)} non è stato caricato</h4><p>${esc(i.msg)} Gli altri file sono stati controllati normalmente.</p><ul>${i.more.map(m => `<li>${esc(m)}</li>`).join('')}</ul><p style="margin-top:10px"><b>Cosa fare:</b> ${esc(i.how)}</p><button class="btn" type="button" data-add="${esc(i.file)}">Ricarica ${esc(i.file)} più leggero</button></section>`);
+  // nomi dei .ts e id dei CSV senza niente in comune: gli attributi non si collegano a nessuna geometria
+  const noLink = state.R.sections.flatMap(s => s.items).filter(i => i.nolink);
+  if (noLink.length) out.push(`<section style="--c:var(--warn)"><h4>Geometrie e attributi non corrispondono</h4><ul>${noLink.map(i => `<li><b>${esc(i.file)}</b>: ${esc(i.msg)}</li>`).join('')}</ul><p style="margin-top:10px">Le righe nei CSV ci sono, ma senza lo stesso nome non si sa a quale geometria appartengono. Per questo il loro colore non si conosce e nell'anteprima 3D sono in fucsia.</p><p><b>Cosa fare:</b> nei file .ts scrivi dopo <code>name:</code> l'id della riga corrispondente del CSV.</p></section>`);
   if (F.log.length) out.push(`<section style="--c:var(--accent)"><h4>${state.applied.length ? 'Ci sono altre correzioni automatiche' : 'Si corregge in automatico'}</h4><p>${state.applied.length ? 'Sono emerse dopo le ultime modifiche e non sono ancora applicate. ' : ''}Correzioni sicure, che non cambiano il significato dei dati: formato dei file, intestazioni dei CSV, codici scritti in modo diverso dalla codelist, unità di misura, intestazioni GOCAD.${state.applied.length ? '' : ' Se dopo queste ne emergono altre, vengono applicate anche quelle.'}</p>${list(F.log.map(l => `<li>${esc(l)}</li>`))}<button class="btn main" type="button" id="applyFix" data-tip="Corregge la copia caricata qui e ripete la verifica. I tuoi file originali non cambiano.">${state.applied.length ? 'Applica anche queste e ricontrolla' : 'Applica le correzioni e ricontrolla'}</button></section>`);
   if (ap.length) out.push(`<section style="--c:var(--ok)"><h4><b>${ap.length}</b>Già corretto in automatico</h4>${state.steps > 1 ? `<p>Sistemati i primi problemi ne sono emersi altri: li ho corretti tutti, in ${state.steps} passaggi.</p>` : ''}<details><summary>Mostra le correzioni</summary>${list(ap.map(l => `<li>${esc(l)}</li>`), 99)}</details></section>`);
   out.push(`<section style="--c:var(${dl.on ? '--ok' : '--line'})"><h4>${ready ? (nBlock ? 'Quasi pronto' : 'Pronto per la consegna') : 'Scarica lo ZIP corretto'}</h4><p>${ready ? `Nessun errore da correggere. ${warnLeft ? `${warnLeft === 1 ? 'Resta 1 avviso: non impedisce' : `Restano ${warnLeft} avvisi: non impediscono`} la consegna, ma ${warnLeft === 1 ? 'leggilo' : 'leggili'}. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button>` : ''} Lo ZIP ha i file nella radice, come li vuole Geo-IT3D.`
-    : dl.on ? `Le modifiche fatte qui non toccano i tuoi file originali: scarica lo ZIP per non perderle. ${manualItems.length === 1 ? 'Resta 1 problema' : `Restano ${manualItems.length} problemi`} da correggere a mano, quindi non è ancora da consegnare.` : esc(dl.tip)}</p><button class="btn${dl.on ? ' main' : ''}" type="button" id="dlFix" data-tip="${esc(dl.tip)}" ${dl.on ? '' : 'aria-disabled="true"'}>${ready ? 'Scarica lo ZIP pronto per Geo-IT3D' : 'Scarica lo ZIP corretto'}</button></section>`);
+    : dl.on ? `Le modifiche fatte qui non toccano i tuoi file originali: scarica lo ZIP per non perderle. ${manualItems.length === 1 ? 'Resta 1 problema' : `Restano ${manualItems.length} problemi`} da correggere a mano, quindi non è ancora da consegnare.` : esc(dl.tip)}${F.skipped.length ? ` <b>${esc(F.skipped.map(f => f.path).join(', '))} non ${F.skipped.length === 1 ? 'sarà' : 'saranno'} nello ZIP</b>, perché ${F.skipped.length === 1 ? 'è troppo grande: prima ricaricane qui una versione' : 'sono troppo grandi: prima ricaricane qui versioni'} più ${F.skipped.length === 1 ? 'leggera' : 'leggere'}.` : ''}</p><button class="btn${dl.on ? ' main' : ''}" type="button" id="dlFix" data-tip="${esc(dl.tip)}" ${dl.on ? '' : 'aria-disabled="true"'}>${ready ? 'Scarica lo ZIP pronto per Geo-IT3D' : 'Scarica lo ZIP corretto'}</button></section>`);
   if (manualItems.length) {
-    const picker = manualItems.some(i => i.bad);
+    const picker = manualItems.some(i => i.bad), fmt = [...new Set(manualItems.filter(i => i.fmt).map(i => i.file))];
     // i problemi emersi solo dopo le correzioni automatiche vanno in cima, segnati come nuovi
     const isNew = new Set(state.R.sections.flatMap(s => s.items.filter(i => manualItems.includes(i) && state.fresh.includes(itemKey(s.id, i))))), sorted = [...isNew, ...manualItems.filter(i => !isNew.has(i))];
-    out.push(`<section style="--c:var(--err)"><h4><b>${manualItems.length}</b>Da correggere a mano</h4><p>Richiedono una tua decisione: un codice da scegliere, un oggetto da aggiungere o rinominare, un valore che solo tu conosci.${picker ? ' Per i codici non validi puoi scegliere quello giusto anche qui, nella sezione Codici.' : ''}</p>${state.fresh.length ? `<p><b>${state.fresh.length === 1 ? 'Un problema è emerso' : `${state.fresh.length} problemi sono emersi`} solo adesso:</b> prima non si ${state.fresh.length === 1 ? 'poteva' : 'potevano'} vedere, perché ${state.fresh.length === 1 ? 'era nascosto' : 'erano nascosti'} da quelli appena corretti.</p>` : ''}${list(sorted.map(i => `<li>${isNew.has(i) ? '<span class="st warn" style="margin-right:6px">nuovo</span>' : ''}${i.file ? `<b>${esc(i.file)}</b>: ` : ''}${esc(short(i.msg))}</li>`), 5)}<button class="lnk" type="button" data-goto="err">Vedi come correggerli, spuntali e prendi note</button>
+    out.push(`<section style="--c:var(--err)"><h4><b>${manualItems.length}</b>Da correggere a mano</h4><p>Richiedono una tua decisione: un codice da scegliere, un oggetto da aggiungere o rinominare, un valore che solo tu conosci.${picker ? ' Per i codici non validi puoi scegliere quello giusto anche qui, nella sezione Codici.' : ''}</p>${fmt.length ? `<p><b>${fmt.length === 1 ? `In ${esc(fmt[0])} le colonne non sono quelle del formato` : `In ${fmt.length} tabelle le colonne non sono quelle del formato`}:</b> probabilmente la struttura originale è stata modificata. Riparti da quella e copia i tuoi valori nelle colonne giuste. ${fmtHTML(fmt)}</p>` : ''}${state.fresh.length ? `<p><b>${state.fresh.length === 1 ? 'Un problema è emerso' : `${state.fresh.length} problemi sono emersi`} solo adesso:</b> prima non si ${state.fresh.length === 1 ? 'poteva' : 'potevano'} vedere, perché ${state.fresh.length === 1 ? 'era nascosto' : 'erano nascosti'} da quelli appena corretti.</p>` : ''}${list(sorted.map(i => `<li>${isNew.has(i) ? '<span class="st warn" style="margin-right:6px">nuovo</span>' : ''}${i.file ? `<b>${esc(i.file)}</b>: ` : ''}${esc(short(i.msg))}</li>`), 5)}<button class="lnk" type="button" data-goto="err">Vedi come correggerli, spuntali e prendi note</button>${manualItems.some(i => i.file === 'descriptor.json') ? ` · <button class="lnk" type="button" data-descgo>${state.R.descriptor ? 'Correggi' : 'Compila'} descriptor.json qui nella pagina</button>` : ''}
       <p style="margin-top:10px">${dl.on ? 'Parti dai file dello ZIP corretto, che contengono già le correzioni automatiche. ' : ''}Quando hai finito ricarica qui solo i file che hai cambiato, anche uno alla volta, oppure trascinali nella pagina: la verifica riparte da sola.</p><button class="btn" type="button" id="reUp" data-tip="Ripete la verifica con i file che hai corretto a mano. I file singoli sostituiscono quelli con lo stesso nome; uno ZIP sostituisce tutto il pacchetto.">Ricarica i file corretti e ricontrolla</button></section>`);
   }
   if (warnLeft && !ready) out.push(`<p class="mute" style="font-size:14px;margin:0">${warnLeft} ${warnLeft === 1 ? 'avviso da leggere: non impedisce' : 'avvisi da leggere: non impediscono'} la consegna. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button></p>`);
@@ -408,13 +441,13 @@ function renderPkg() {
     return `<li><span class="dot ${opt ? 'warn' : 'err'}">${opt ? ICON.warn : ICON.err}</span><div><b><code>${esc(r)}</code> ${opt ? 'non c\'è' : 'non trovato'}</b>${opt ? `<br><span class="mute">Può mancare solo se il modello non ha ${G.MAYBE[r].what}. Se l'hai dimenticato, aggiungilo con le sue tabelle CSV.</span>` : ''}${sug.length ? `<br><span class="mute">Fra i file caricati c'è un nome simile: con un clic lo rinomino e ripeto la verifica.</span>` : ''}
       <div class="pk-act">${sug.map(o => `<button class="btn sm main" type="button" data-ren="${esc(o)}" data-to="${esc(r)}">Usa ${esc(o)}</button>`).join('')}
       ${others.length ? `<select data-to="${esc(r)}" aria-label="Scegli il file da usare come ${esc(r)}"><option value="">Scegli fra i file caricati…</option>${others.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>` : ''}
-      <button class="btn sm" type="button" data-add="${esc(r)}">Carica ${esc(r)}</button></div></div></li>`;
+      <button class="btn sm" type="button" data-add="${esc(r)}">Carica ${esc(r)}</button>${r === 'descriptor.json' ? ' <button class="btn sm" type="button" data-descgo>Crealo qui</button>' : ''}</div></div></li>`;
   }).join('');
   const rows = input.map((f, i) => {
     const b = G.base(f.path);
-    const st = ignored(f.path) ? ['na', 'ignorato'] : !used.has(f) ? ['warn', 'doppione, non usato'] : G.REQUIRED.includes(b) ? ['ok', 'riconosciuto'] : G.OPTIONAL[b] ? ['ok', 'facoltativo'] : ['warn', 'non previsto'];
+    const st = ignored(f.path) ? ['na', 'ignorato'] : !used.has(f) ? ['warn', 'doppione, non usato'] : f.skip ? ['warn', 'troppo grande, non letto'] : G.REQUIRED.includes(b) ? ['ok', 'riconosciuto'] : G.OPTIONAL[b] ? ['ok', 'facoltativo'] : ['warn', 'non previsto'];
     const ren = st[1] === 'non previsto' && can.length ? `<select data-ren-i="${i}" aria-label="Rinomina ${esc(b)}"><option value="">Rinomina in…</option>${can.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}</select>` : '';
-    return `<tr><td>${esc(f.path)}</td><td>${size(f.bytes.length)}</td><td><span class="st ${st[0]}">${st[1]}</span></td><td><span class="pk-row">${ren}<button class="btn sm" type="button" data-add="${esc(b)}" aria-label="Ricarica ${esc(f.path)}" data-tip="Scegli la versione corretta di questo file: sostituisce quella caricata e la verifica riparte da sola.">Ricarica</button><button class="btn sm" type="button" data-del="${i}" aria-label="Togli ${esc(f.path)}">Togli</button></span></td></tr>`;
+    return `<tr><td>${esc(f.path)}</td><td>${size(f.skip ? f.skip.size : f.bytes.length)}</td><td><span class="st ${st[0]}">${st[1]}</span></td><td><span class="pk-row">${ren}${b === 'descriptor.json' && used.has(f) ? '<button class="btn sm" type="button" data-descgo>Modifica</button>' : ''}<button class="btn sm" type="button" data-add="${esc(b)}" aria-label="Ricarica ${esc(f.path)}" data-tip="Scegli la versione corretta di questo file: sostituisce quella caricata e la verifica riparte da sola.">Ricarica</button><button class="btn sm" type="button" data-del="${i}" aria-label="Togli ${esc(f.path)}">Togli</button></span></td></tr>`;
   }).join('');
   const n = missing.length;
   $('#pkg').innerHTML = `<details class="sec pk" ${n ? 'open' : ''}><summary><span class="dot ${n ? 'err' : 'ok'}">${n ? ICON.err : ICON.ok}</span><div><h3>File del pacchetto necessari: ${n ? `${n === 1 ? 'ne manca 1' : `ne mancano ${n}`} su ${R.need.length}` : `${[8, 11].includes(R.need.length) ? 'tutti gli' : 'tutti i'} ${R.need.length} presenti`}</h3><span class="mute">${input.length} file caricati${absent.length ? `, senza ${absent.join(' e ')}` : ''}${others.length ? `, ${others.length} ${others.length === 1 ? 'non previsto' : 'non previsti'}` : ''}. Puoi aggiungere, rinominare o togliere file: la verifica riparte da sola.</span></div><span class="pk-open">${n ? '' : 'Rivedi'}</span></summary>
@@ -443,7 +476,7 @@ $('#inAdd').addEventListener('change', e => { const fl = [...e.target.files], nu
 // una voce dell'elenco: messaggio, etichette e, per i codici non validi, un campo con ricerca per scegliere quello giusto
 function itemHTML(i, showFile = true) {
   const pickers = i.codes && i.bad && D.domains[i.codes] ? `<div class="cpick">${i.bad.slice(0, 6).map(v => `<label><code>${esc(v)}</code> →<input list="dl-${esc(i.codes)}" data-cfile="${esc(i.file)}" data-ccol="${esc(i.codes)}" data-cfrom="${esc(v)}" placeholder="cerca codice o parola" autocomplete="off"></label><button class="btn sm" type="button" data-capply>Applica</button>`).join('')}</div>` : '';
-  return `<li><span class="dot ${i.level}">${ICON[i.level]}</span><div>${showFile && i.file ? `<span class="f">${esc(i.file)}</span><br>` : ''}${esc(i.msg)}${i.more ? `<ul class="more-l">${i.more.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}${i.block && i.level !== 'ok' ? '<span class="tag blk">blocca Geo-IT3D</span>' : ''}${i.extra ? '<span class="tag">verifica aggiuntiva</span>' : ''}${i.fix ? `<span class="fx">${i.fix.guess ? 'correzione proposta' : 'si corregge in automatico'}</span>` : ''}${i.how && !i.fix ? `<div class="how"><b>Come si corregge</b> ${esc(i.how)}</div>` : ''}${i.ref ? `<span class="lgref"><a href="${LG_URL}" target="_blank" rel="noopener">Linee guida</a> ${esc(i.ref)}</span>` : ''}${pickers}${i.key ? notaHTML(i) : ''}</div></li>`;
+  return `<li><span class="dot ${i.level}">${ICON[i.level]}</span><div>${showFile && i.file ? `<span class="f">${esc(i.file)}</span><br>` : ''}${esc(i.msg)}${i.more ? `<ul class="more-l">${i.more.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}${i.block && i.level !== 'ok' ? '<span class="tag blk">blocca Geo-IT3D</span>' : ''}${i.extra ? '<span class="tag">verifica aggiuntiva</span>' : ''}${i.fix ? `<span class="fx">${i.fix.guess ? 'correzione proposta' : 'si corregge in automatico'}</span>` : ''}${i.how && !i.fix ? `<div class="how"><b>Come si corregge</b> ${esc(i.how)}${i.fmt ? `<br>${fmtHTML([i.file])}` : ''}</div>` : ''}${i.ref ? `<span class="lgref"><a href="${LG_URL}" target="_blank" rel="noopener">Linee guida</a> ${esc(i.ref)}</span>` : ''}${pickers}${i.key ? notaHTML(i) : ''}</div></li>`;
 }
 // elenchi per la ricerca nei campi codice (datalist): codice + significato
 function codeLists() {
@@ -462,9 +495,94 @@ function renderSecs() {
     const n = { err: 0, warn: 0, ok: 0 }; s.items.forEach(i => n[i.level]++);
     const items = s.items.filter(i => filter === 'all' || i.level === filter), ref = REF[s.id];
     const refHTML = ref ? `<li class="ref"><span></span><details><summary>Esempio: come va scritto</summary><p class="mute">È un esempio generico, non viene dai tuoi file. <a href="${LG_URL}" target="_blank" rel="noopener">Linee guida</a> ${esc(ref[0])}</p><div class="exs"><div><b>Scritto bene</b><pre>${esc(ref[1])}</pre></div><div><b>Scritto male</b><pre>${esc(ref[2])}</pre></div></div></details></li>` : '';
-    return `<details class="sec" id="s-${s.id}" ${(n.err || s.items.some(i => i.block && i.level !== 'ok')) && filter !== 'ok' ? 'open' : ''}><summary><span class="dot ${n.err ? 'err' : n.warn ? 'warn' : s.items.length ? 'ok' : 'na'}">${n.err ? ICON.err : n.warn ? ICON.warn : s.items.length ? ICON.ok : '·'}</span><div><h3>${esc(s.title)}</h3><span class="mute">${esc(s.desc)}</span></div><span class="tally">${n.err ? `<i class="e">${n.err}</i>` : ''}${n.warn ? `<i class="w">${n.warn}</i>` : ''}${n.ok ? `<i class="o">${n.ok}</i>` : ''}</span></summary><ul class="items">${items.length ? items.map(i => itemHTML(i)).join('') : '<li><span></span><span class="mute">Niente da mostrare con questo filtro.</span></li>'}${refHTML}</ul></details>`;
+    return `<details class="sec" id="s-${s.id}" ${(n.err || s.items.some(i => i.block && i.level !== 'ok')) && filter !== 'ok' ? 'open' : ''}><summary><span class="dot ${n.err ? 'err' : n.warn ? 'warn' : s.items.length ? 'ok' : 'na'}">${n.err ? ICON.err : n.warn ? ICON.warn : s.items.length ? ICON.ok : '·'}</span><div><h3>${esc(s.title)}</h3><span class="mute">${esc(s.desc)}</span></div><span class="tally">${n.err ? `<i class="e">${n.err}</i>` : ''}${n.warn ? `<i class="w">${n.warn}</i>` : ''}${n.ok ? `<i class="o">${n.ok}</i>` : ''}</span></summary><ul class="items">${items.length ? items.map(i => itemHTML(i)).join('') : s.id === 'descriptor' && !s.items.length ? '' : '<li><span></span><span class="mute">Niente da mostrare con questo filtro.</span></li>'}${s.id === 'descriptor' ? descForm() : ''}${refHTML}</ul></details>`;
   }).join('');
 }
+/* ---------- descriptor.json: modulo per compilarlo nella pagina ---------- */
+// [chiave, etichetta, aiuto, opzioni]; description è un oggetto con it ed en
+const DF = [
+  ['code', 'Codice del modello', 'Al massimo 4 caratteri, uguale al code_model dei CSV. Per un foglio CARG è F e il numero del foglio, per esempio F374.', { max: 4, req: true, csv: 'code_model' }],
+  ['name', 'Nome', 'Al massimo 15 caratteri, spazi compresi: di solito il nome del foglio. È lo stesso name_model dei CSV.', { max: 15, req: true, csv: 'name_model' }],
+  ['it', 'Descrizione in italiano', 'Breve testo sul contenuto del modello, con la profondità massima raggiunta.', { area: true, req: true }],
+  ['en', 'Descrizione in inglese', 'Facoltativa, ma consigliata.', { area: true }],
+  ['author', 'Autori', 'Nella forma N. Cognome, separati da una virgola.', { req: true }],
+  ['source', 'Proprietario del modello', 'Per i modelli CARG: ISPRA – Servizio Geologico d\'Italia. Altrimenti l\'ente che detiene il dato.', { req: true, def: 'ISPRA – Servizio Geologico d\'Italia' }],
+  ['doi', 'DOI', 'Per i modelli CARG lo assegna ISPRA: puoi lasciarlo vuoto.', {}],
+  ['license', 'Licenza', 'Sempre CC-BY-4.0.', { req: true, def: 'CC-BY-4.0' }],
+  ['creation_datetime', 'Data di creazione o ultimo aggiornamento', 'La indicano gli autori.', { date: true, req: true }],
+  ['publication_datetime', 'Data di pubblicazione', 'La indica ISPRA, ma il controllo vuole comunque una data: se non la sai, usa quella di creazione.', { date: true, req: true }]
+];
+const isoDay = v => { const s = String(v == null ? '' : v).trim(), a = /^(\d{4}-\d{2}-\d{2})/.exec(s), b = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(s); return a ? a[1] : b ? `${b[3]}-${b[2].padStart(2, '0')}-${b[1].padStart(2, '0')}` : ''; };
+const descHas = () => state.input.some(f => !ignored(f.path) && G.base(f.path) === 'descriptor.json');
+const descRaw = k => { const j = state.R.descriptor || {}; return k in j ? j[k] : j[k.replace('_datetime', ' datetime')]; };
+// il valore più frequente di una colonna nei CSV, per proporre codice e nome
+function csvVal(c) { const m = {}; Object.values(state.R.tables).forEach(t => t.rows.forEach(o => { const v = (o[c] || '').trim(); if (v) m[v] = (m[v] || 0) + 1; })); return Object.keys(m).sort((a, b) => m[b] - m[a])[0] || ''; }
+function descVal([k, , , o]) {
+  if (state.draft && k in state.draft) return state.draft[k];
+  const d = descRaw('description'), v = k === 'it' ? (d && typeof d === 'object' ? d.it : d) : k === 'en' ? (d && typeof d === 'object' ? d.en : '') : descRaw(k);
+  if (o.date) return isoDay(v);
+  if (v != null && v !== '') return typeof v === 'object' ? (Array.isArray(v) ? v.join(', ') : '') : String(v);
+  return state.R.descriptor ? '' : o.def || (o.csv ? csvVal(o.csv) : '');
+}
+// cosa non va nel valore scritto, detto subito sotto il campo
+function descBad(f, v) {
+  const [, , , o] = f, s = v.trim();
+  if (!s) return o.req ? 'Da compilare.' : '';
+  if (o.max && s.length > o.max) return `Troppo lungo: ${s.length} caratteri su ${o.max}.`;
+  const c = o.csv === 'code_model' ? csvVal(o.csv) : ''; return c && c !== s ? `Nei CSV il code_model è '${c}': devono essere uguali.` : '';
+}
+function descForm() {
+  const has = descHas(), j = state.R.descriptor, open = state.descOpen || !j || state.R.sections.find(s => s.id === 'descriptor').items.some(i => i.level === 'err');
+  const rows = DF.map(f => {
+    const [k, lab, help, o] = f, v = descVal(f), bad = descBad(f, v), sug = o.csv ? csvVal(o.csv) : '', a = `id="df-${k}" data-dk="${k}" aria-describedby="dh-${k} db-${k}"${bad ? ' aria-invalid="true"' : ''}`;
+    return `<div class="df${o.area ? ' wide' : ''}"><label for="df-${k}">${esc(lab)}${o.req ? '' : ' <span class="mute">(facoltativo)</span>'}</label>${o.area ? `<textarea ${a} rows="3">${esc(v)}</textarea>` : `<input ${a} type="${o.date ? 'date' : 'text'}" value="${esc(v)}" autocomplete="off">`}
+      <small class="bad" id="db-${k}" aria-live="polite">${esc(bad)}</small><small class="mute" id="dh-${k}">${esc(help)}${sug && sug.length <= o.max ? ` <button class="lnk" type="button" data-dsug="${esc(sug)}" data-dfor="${k}" ${sug === v ? 'hidden' : ''}>Usa «${esc(sug)}» dei CSV</button>` : ''}</small></div>`;
+  }).join('');
+  return `<li class="desc"><span></span><details id="descBox" ${open ? 'open' : ''}><summary>${has ? 'Modifica descriptor.json qui' : 'Crea descriptor.json qui'}</summary>
+    <p class="mute">${!has ? 'Il file manca: compila i campi e lo creo io.' : !j ? 'Il file attuale non si legge come JSON: salvando viene riscritto da capo con questi valori.' : 'Cambia i campi che servono: il file viene riscritto con il formato giusto. Il tuo file originale non cambia.'}</p>
+    <form id="descForm" novalidate><div class="dfs">${rows}</div><p class="pk-act"><button class="btn main" type="submit">Salva e ricontrolla</button><button class="btn" type="button" data-dreset ${state.draft ? '' : 'hidden'}>Annulla le modifiche</button></p></form></details></li>`;
+}
+function descSave() {
+  const v = Object.fromEntries(DF.map(f => [f[0], descVal(f).trim()])), old = state.R.descriptor || {}, out = {};
+  const day = k => { const s = String(descRaw(k) || ''); return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(s) && s.slice(0, 10) === v[k] ? s : `${v[k]}T00:00:00Z`; }; // se il giorno non cambia resta anche l'ora
+  const d0 = old.description && typeof old.description === 'object' && !Array.isArray(old.description) ? old.description : {}, d = Object.assign({}, d0, { it: v.it, en: v.en }); if (!v.en) delete d.en;
+  for (const k of ['code', 'name', 'description', 'author', 'source', 'doi', 'license']) out[k] = k === 'description' ? d : v[k];
+  for (const k of ['creation_datetime', 'publication_datetime']) if (v[k]) out[k] = day(k);
+  out.meta_url = old.meta_url === undefined || old.meta_url === '' ? null : old.meta_url;
+  for (const k of Object.keys(old)) if (!(k in out) && !/^(creation|publication)[ _]datetime$/.test(k)) out[k] = old[k];
+  const bytes = new TextEncoder().encode(JSON.stringify(out, null, 2) + '\n'), i = state.input.findIndex(f => !ignored(f.path) && G.base(f.path) === 'descriptor.json');
+  state.draft = null; state.descOpen = true;
+  const input = i < 0 ? state.input.concat({ path: 'descriptor.json', bytes }) : state.input.map((f, k) => k === i ? Object.assign({}, f, { bytes }) : f);
+  redo(input).then(() => {
+    const n = state.R.sections.find(s => s.id === 'descriptor').items.filter(x => x.level === 'err').length;
+    toast(n ? `descriptor.json salvato: ${n === 1 ? 'resta 1 errore' : `restano ${n} errori`}` : 'descriptor.json salvato: nessun errore. Scarica lo ZIP per non perderlo');
+    filter = 'all'; view = 'sec'; renderSecs(); // la sezione resta in vista anche se non ha più errori
+    const s = $('#s-descriptor'); if (s) { s.open = true; s.scrollIntoView({ block: 'start' }); }
+  });
+}
+// porta al modulo da qualunque punto della pagina, sul primo campo da sistemare
+function descGo() {
+  filter = 'all'; view = 'sec'; state.descOpen = true; renderSecs();
+  const s = $('#s-descriptor'); if (!s) return; s.open = true; $('#descBox').open = true;
+  const f = s.querySelector('[aria-invalid]') || $('#df-code'); $('#descBox').scrollIntoView({ block: 'start' }); f.focus({ preventScroll: true });
+}
+document.addEventListener('click', e => {
+  if (!state) return;
+  if (e.target.closest('[data-descgo]')) { descGo(); return; }
+  const g = e.target.closest('[data-dsug]'); if (g) { const i = $('#df-' + g.dataset.dfor); i.value = g.dataset.dsug; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); return; }
+  if (e.target.closest('[data-dreset]')) { state.draft = null; descGo(); }
+});
+// ciò che si scrive resta anche se la sezione viene ridisegnata (filtri, altre correzioni)
+$('#secs').addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.dk; if (!k) return;
+  const f = DF.find(x => x[0] === k), v = e.target.value; (state.draft || (state.draft = {}))[k] = v;
+  const b = descBad(f, v); $('#db-' + k).textContent = b; if (b) e.target.setAttribute('aria-invalid', 'true'); else e.target.removeAttribute('aria-invalid');
+  const s = document.querySelector(`[data-dfor="${k}"]`); if (s) s.hidden = s.dataset.dsug === v;
+  document.querySelector('[data-dreset]').hidden = false;
+});
+$('#secs').addEventListener('submit', e => { if (e.target.id === 'descForm') { e.preventDefault(); descSave(); } });
+$('#secs').addEventListener('toggle', e => { if (e.target.id === 'descBox' && state) state.descOpen = e.target.open; }, true);
+
 // vista per oggetto: ogni faglia, superficie o unità con i suoi problemi; il resto raggruppato per file
 function renderObjs() {
   const { R } = state, groups = new Map(), lv = filter === 'all' ? ['err', 'warn'] : [filter];
@@ -511,6 +629,7 @@ $('#plan').addEventListener('click', e => {
   if (e.target.closest('#applyFix') && state) {
     applyAll().then(() => { const b = $('#dlFix'); if (b) { b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); b.closest('section').classList.add('flash'); } });
   }
+  const m = e.target.closest('[data-fmt]'); if (m) { save(m.dataset.fmt, new Blob([G.templates()[m.dataset.fmt]], { type: 'text/csv' })); return; }
   const g = e.target.closest('[data-goto]'); if (g) { filter = g.dataset.goto; view = 'sec'; render(); $('#filt').scrollIntoView(); }
   if (e.target.closest('#reUp')) { addAs = ''; reUp = true; const inp = $('#inAdd'); inp.multiple = true; inp.accept = '.zip,.csv,.ts,.json'; inp.click(); }
   const dl = e.target.closest('#dlFix'); if (dl) { if (dl.getAttribute('aria-disabled') === 'true') toast(dl.dataset.tip); else dlFix(); }
@@ -548,7 +667,7 @@ async function dlFix() {
   if (!state || !window.JSZip || zipping) return;
   const list = Object.entries(state.F.files).filter(([n]) => G.REQUIRED.includes(n) || G.OPTIONAL[n]), fixed = state.F.log.length, name = slug(state.name) + (fixed || state.applied.length ? '_corretto.zip' : '_geoit3d.zip');
   if (window.CompressionStream && list.reduce((s, [, b]) => s + b.length, 0) > 5e7) {
-    zipping = true; prog.show($('#pkgProg')); $('#pkgProg').scrollIntoView({ block: 'center' });
+    zipping = true; prog.show($('#pkgProg'));
     try { const o = await zipBig(list, (p, l) => prog.set(p, l)); prog.hide(); await save(name, o); } catch (e) { console.error(e); prog.hide(); toast('Non riesco a creare lo ZIP: ' + e.message); }
     zipping = false; return;
   }
@@ -644,19 +763,21 @@ function build3d() {
   R.surfaces.forEach(s => { for (let k = 0; k < s.xyz.length; k++) { const a = k % 3, v = s.xyz[k]; if (v < bb[a]) bb[a] = v; if (v > bb[a + 3]) bb[a + 3] = v; } });
   const cx = (bb[0] + bb[3]) / 2, cy = (bb[1] + bb[4]) / 2, cz = (bb[2] + bb[5]) / 2, sc = 100 / Math.max(bb[3] - bb[0], bb[4] - bb[1], 1);
   // colore del pacchetto, colore atteso dalle linee guida (Tabelle 2 e 5) e color_tone di ogni geometria
-  const CMAP = { 'faults.ts': ['main_fault_attributes.csv', 'color_fault', '#eb6a3a'], 'horizons.ts': ['main_horizon_attributes.csv', 'color_surface', '#d9b991'], 'units.ts': ['main_unit_attributes.csv', 'color_unit', '#b0d5e5'], 'dem.ts': [null, null, '#c6d99e'] };
+  // se il colore non si conosce (nessuna riga nel CSV o codice inesistente) la geometria è in fucsia, come le incoerenze
+  const CMAP = { 'faults.ts': ['main_fault_attributes.csv', 'color_fault', BAD], 'horizons.ts': ['main_horizon_attributes.csv', 'color_surface', BAD], 'units.ts': ['main_unit_attributes.csv', 'color_unit', BAD], 'dem.ts': [null, null, '#c6d99e'] };
   const wrong = new Set(R.sections.flatMap(x => x.items).filter(i => i.kind === 'color').flatMap(i => i.ids || []));
   const hexOf = n => n != null && D.colors[String(parseInt(n, 10))];
   const colors = s => {
     const map = CMAP[s.file], t = map[0] && R.tables[map[0]], row = t && t.rows.find(r => r.id === s.name), code = row && row[map[1]];
-    const col = hexOf(code) || map[2], C = D.carg;
+    // why: perché il colore non si conosce
+    const col = hexOf(code) || map[2], C = D.carg, why = !map[0] || hexOf(code) ? '' : row ? 'colore non valido' : 'senza riga nel CSV';
     let exp = col;
     if (wrong.has(s.name) && C && row) {
       if (s.file === 'faults.ts') exp = hexOf(C.fault[String(row.type_fault || '').trim().toUpperCase()]) || col;
       else { const a = [row.age_max_surface, row.age_up, row.age_min_surface, row.age_low].map(v => v && C.ages[String(v).trim().toUpperCase()]).find(z => z && z.c); exp = a ? hexOf(a.c) || col : col; }
     }
     const tn = row && /^\d+$/.test(String(row.color_tone || '').trim()) ? Number(row.color_tone) : 100;
-    return { col, exp, bad: wrong.has(s.name), tone: Math.min(100, tn) };
+    return { col, exp, why, bad: wrong.has(s.name), tone: Math.min(100, tn) };
   };
   const TAB = { 'faults.ts': ['main_fault_attributes.csv', 'name_fault'], 'horizons.ts': ['main_horizon_attributes.csv', 'name_surface'], 'units.ts': ['main_unit_attributes.csv', 'name_unit'] };
   const label = s => { const m = TAB[s.file], t = m && R.tables[m[0]], row = t && t.rows.find(r => r.id === s.name); return (row && row[m[1]]) || ''; };
@@ -672,7 +793,7 @@ function build3d() {
     // Phong: luce calcolata per pixel (Lambert la calcola per vertice e i triangoli grandi sembrano a scaglie);
     // polygonOffset tiene la superficie un filo dietro al reticolo dei triangoli
     const m = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: col, specular: 0x181818, shininess: 16, side: THREE.DoubleSide, transparent: dem, opacity: dem ? 0.55 : 1, depthWrite: !dem, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-    m.userData = { s, few, col, exp: cs.exp, bad: cs.bad, tone: cs.tone, dem, label: label(s), k: meshes.length };
+    m.userData = { s, few, col, exp: cs.exp, bad: cs.bad, why: cs.why, tone: cs.tone, dem, label: label(s), k: meshes.length };
     m.visible = true; // all'apertura tutto acceso: DEM, faglie, superfici e unità
     meshes.push(m); (groups[s.file] || (groups[s.file] = new THREE.Group())).add(m);
   }
@@ -687,19 +808,25 @@ function build3d() {
     const ms = groups[f].children, id = 'lg-' + f.replace('.ts', ''), cols = [...new Set(ms.map(m => m.userData.col))].slice(0, 4);
     const sw = cols.length > 1 ? `linear-gradient(135deg,${cols.map((c, i) => `${c} ${i / cols.length * 100}% ${(i + 1) / cols.length * 100}%`).join(',')})` : cols[0];
     return `<div class="lg"><div class="lg-h"><button type="button" class="lg-x" aria-expanded="false" aria-controls="${id}" aria-label="Espandi ${NAMES[f]}">${CHEV}</button><label><input type="checkbox" data-g="${f}"><span class="sw" style="background:${sw}"></span>${NAMES[f]} <span class="mute">(${ms.length})</span></label></div>
-      <ul class="lg-l" id="${id}" hidden>${ms.map(m => { const u = m.userData; return `<li data-k="${u.k}"><input type="checkbox" data-k="${u.k}" aria-label="Mostra ${esc(u.s.name)}"><span class="sw" style="background:${u.col}"></span><button type="button" class="lg-n" data-sel="${u.k}" title="Seleziona ${esc(u.s.name)}"><span>${esc(u.s.name)}</span>${u.label ? `<small>${esc(u.label)}</small>` : ''}</button></li>`; }).join('')}</ul></div>`;
+      <ul class="lg-l" id="${id}" hidden>${ms.map(m => { const u = m.userData; return `<li data-k="${u.k}"><input type="checkbox" data-k="${u.k}" aria-label="Mostra ${esc(u.s.name)}"><span class="sw" style="background:${u.col}"></span><button type="button" class="lg-n" data-sel="${u.k}" title="Seleziona ${esc(u.s.name)}"><span>${esc(u.s.name)}</span>${u.label || u.why ? `<small>${esc([u.label, u.why].filter(Boolean).join(' · '))}</small>` : ''}</button></li>`; }).join('')}</ul></div>`;
   }).join('');
   const nBad = meshes.filter(m => m.userData.bad).length;
-  $('#cmodeNote').textContent = nBad ? `${nBad} ${nBad === 1 ? 'geometria ha' : 'geometrie hanno'} un colore diverso da quello delle linee guida.` : 'Tutti i colori sono coerenti con le linee guida.';
+  const noRow = meshes.filter(m => m.userData.why === 'senza riga nel CSV').length, noCol = meshes.filter(m => m.userData.why === 'colore non valido').length, nAttr = meshes.filter(m => !m.userData.dem).length, note = [];
+  if (noRow) note.push(`${noRow} ${noRow === 1 ? 'geometria è in fucsia perché ha un problema: il suo nome nel .ts non corrisponde a nessun ID del CSV, quindi il suo colore non si conosce' : 'geometrie sono in fucsia perché hanno un problema: i loro nomi nei .ts non corrispondono a nessun ID dei CSV, quindi i loro colori non si conoscono'}.`);
+  if (noCol) note.push(`${noCol} ${noCol === 1 ? 'geometria è in fucsia perché il suo codice colore non esiste' : 'geometrie sono in fucsia perché i loro codici colore non esistono'}.`);
+  if (nBad) note.push(`${nBad} ${nBad === 1 ? 'geometria ha' : 'geometrie hanno'} un colore diverso da quello delle linee guida.`);
+  else if (nAttr > noRow + noCol) note.push(note.length ? 'Gli altri colori sono coerenti con le linee guida.' : 'Tutti i colori sono coerenti con le linee guida.');
+  $('#cmodeNote').textContent = note.join(' ');
   syncLegend(); showInfo(null); paint();
   requestAnimationFrame(V3.size);
 }
+const BAD = '#ff2bd6'; // fucsia: c'è un problema
 // colori dell'anteprima: del pacchetto, attesi dalle linee guida, o solo le incoerenze; trasparenza da color_tone a richiesta
 function paint() {
   if (!V3 || !V3.meshes) return;
   V3.meshes.forEach(m => {
     const u = m.userData, mt = m.material;
-    const c = V3.cmode === 'exp' ? u.exp : V3.cmode === 'diff' ? (u.dem ? '#c6d99e' : u.bad ? '#ff2bd6' : '#7d8790') : u.col;
+    const c = V3.cmode === 'exp' ? u.exp : V3.cmode === 'diff' ? (u.dem ? '#c6d99e' : u.bad || u.why ? BAD : '#7d8790') : u.col;
     mt.color.set(c);
     const op = u.dem ? 0.55 : V3.tone ? Math.max(0.12, u.tone / 100) : 1;
     mt.opacity = op; mt.transparent = op < 1; mt.depthWrite = op >= 1; mt.needsUpdate = true;

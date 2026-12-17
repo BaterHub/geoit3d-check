@@ -232,6 +232,12 @@
     o.tri = { length: n };
     return (o.mesh = { miss, degen, idx: idx.subarray(0, k) });
   }
+  // passo di un DEM a griglia, dai primi vertici: la distanza mediana fra un vertice e il successivo
+  function gridStep(bytes) {
+    const v = []; for (const l of new TextDecoder().decode(bytes).split('\n')) { const p = l.trim().split(/\s+/); if (/^P?VRTX$/.test(p[0]) && p.length >= 5) v.push([Number(p[2]), Number(p[3])]); if (v.length > 5000) break; }
+    const d = []; for (let i = 1; i < v.length; i++) { const q = Math.hypot(v[i][0] - v[i - 1][0], v[i][1] - v[i - 1][1]); if (q > 0) d.push(q); }
+    d.sort((a, b) => a - b); return d.length > 20 ? Math.round(d[d.length >> 1] * 10) / 10 : 0;
+  }
   // correzioni su un .ts grande: un blocco di righe alla volta, scritto in un unico vettore di byte
   function fixBig(bytes, hdr, atom, file) {
     const bom = bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF, utf8 = utf8ok(bytes), b = bom && utf8 ? bytes.subarray(3) : bytes, N = b.length, ch = [];
@@ -405,7 +411,7 @@
     for (const f of input) { const b = base(f.path); if (!b || b.startsWith('.') || /__MACOSX/.test(f.path)) continue; if (byName[b]) extra.push({ name: b, dup: true }); else byName[b] = f; }
 
     /* 1. file */
-    const s1 = sec('file', 'File del pacchetto', 'I file richiesti, con i nomi esatti, nella stessa cartella. faults.ts e horizons.ts possono mancare se il modello non ha faglie o superfici; quando ci sono, servono anche le loro tabelle CSV.');
+    const s1 = sec('file', 'File del pacchetto', 'Servono sempre dem.ts, units.ts, main_unit_attributes.csv e descriptor.json. Se il modello ha delle faglie servono anche faults.ts e le sue tre tabelle main_fault_*.csv; se ha delle superfici, horizons.ts e le sue due tabelle main_horizon_*.csv. I nomi devono essere esattamente questi e i file vanno tutti nella stessa cartella.');
     const others = Object.keys(byName).filter(n => !REQUIRED.includes(n) && !OPTIONAL[n]);
     const renamed = {};
     const simTo = r => others.filter(o => o.toLowerCase() === r.toLowerCase() || lev(o, r) <= 3);
@@ -430,7 +436,7 @@
     extra.filter(e => e.dup).forEach(e => add(s1, 'warn', e.name, `Ci sono due file chiamati '${e.name}' in cartelle diverse: viene usato il primo.`));
 
     const txt = {};
-    for (const n of REQUIRED.concat(Object.keys(OPTIONAL))) if (byName[n]) txt[n] = isBig(n, byName[n].bytes) ? memo(byName[n].bytes, 'read', () => readBig(byName[n].bytes)) : decode(byName[n].bytes);
+    for (const n of REQUIRED.concat(Object.keys(OPTIONAL))) if (byName[n] && !byName[n].skip) txt[n] = isBig(n, byName[n].bytes) ? memo(byName[n].bytes, 'read', () => readBig(byName[n].bytes)) : decode(byName[n].bytes);
 
     /* 2. codifica */
     const s2 = sec('codifica', 'Codifica e fine riga', 'File in UTF-8 con terminazioni di riga LF (stile Unix).');
@@ -462,15 +468,17 @@
       const hdrFix = Object.assign({ hdr: [n, P.data] }, sepFix, P.guess ? { guess: true } : {});
       T[n].plan = P; T[n].hdrFix = hdrFix;
       const q = a => a.map(c => `'${c}'`).join(', ');
+      // colonne mancanti o in più che non si sistemano da sole: la tabella del formato è stata modificata, conviene ripartire da quella (fmt: app.js aggiunge i link)
+      const oneCol = P.raw.length === 1, fmtTip = "Probabilmente la tabella del formato è stata modificata. La cosa più sicura è ripartire da quella originale: copia i tuoi valori ognuno nella sua colonna, senza aggiungere, togliere o rinominare colonne, e salva di nuovo il CSV.";
       if (miss.length) {
         const m = P.miss, add2 = P.blank.length && P.blank.every(uomOf) ? (P.blank.length === 1 ? ` Viene aggiunta con l'unità '${uomOf(P.blank[0])}'.` : ' Vengono aggiunte con le unità previste.') : P.blank.length ? ` ${P.blank.length === 1 ? (m.length === 1 ? 'Viene aggiunta' : `Viene aggiunta '${P.blank[0]}'`) : 'Vengono aggiunte'} senza dati: ${P.blank.length === 1 ? 'compilala' : 'compilale'} se li hai.` : '';
         if (!m.length) add(s3, 'err', n, 'Le colonne non si riconoscono, perché il separatore è sbagliato.', { fix: sepFix });
-        else add(s3, 'err', n, `${m.length === 1 ? 'Manca la colonna' : `Mancano ${m.length} colonne:`} ${q(m)}.` + (P.hand.length ? '' : add2), P.hand.length ? { how: !P.raw.some(h => spec.cols.includes(h)) && P.raw.length === 1 ? 'Dipende dal separatore: separa i valori con una virgola e le colonne verranno riconosciute.' : (P.hand.length === 1 ? `Aggiungi '${P.hand[0]}' nella prima riga, con il nome scritto esattamente così, e il valore in tutte le righe.` : `Aggiungi ${P.hand.length === m.length ? 'le colonne' : q(P.hand)} nella prima riga, con i nomi scritti esattamente così, e i valori in tutte le righe.`) + (P.keep.length ? ' Se la colonna c\'è ma ha un altro nome, basta correggere il nome.' : P.dup ? ` Nella prima riga '${P.dup}' compare due volte: forse una delle due è la colonna che manca.` : '') } : { fix: hdrFix });
+        else add(s3, 'err', n, `${m.length === 1 ? 'Manca la colonna' : `Mancano ${m.length} colonne:`} ${q(m)}.` + (P.hand.length ? '' : add2), P.hand.length ? { fmt: !oneCol, how: !P.raw.some(h => spec.cols.includes(h)) && oneCol ? 'Dipende dal separatore: separa i valori con una virgola e le colonne verranno riconosciute.' : (oneCol ? '' : fmtTip + ' In alternativa correggi il tuo file: ') + (P.hand.length === 1 ? `${oneCol ? 'A' : 'a'}ggiungi '${P.hand[0]}' nella prima riga, con il nome scritto esattamente così, e il valore in tutte le righe.` : `${oneCol ? 'A' : 'a'}ggiungi ${P.hand.length === m.length ? 'le colonne' : q(P.hand)} nella prima riga, con i nomi scritti esattamente così, e i valori in tutte le righe.`) + (P.keep.length ? ' Se la colonna c\'è ma ha un altro nome, basta correggere il nome.' : P.dup ? ` Nella prima riga '${P.dup}' compare due volte: forse una delle due è la colonna che manca.` : '') } : { fix: hdrFix });
       }
       if (ext.length) {
         const e = P.ext, man = P.keep.length;
         if (!e.length) add(s3, 'err', n, 'La prima riga viene letta come un\'unica colonna, perché il separatore è sbagliato.', { fix: sepFix });
-        else add(s3, 'err', n, `${e.length === 1 ? 'C\'è una colonna non prevista' : `Ci sono ${e.length} colonne non previste`}: ${e.map(x => (x.h.trim() === '' ? 'una senza nome' + (x.drop ? ' e vuota' : '') : `'${x.h}'`) + (x.to ? ` (è '${x.to}'${x.h.trim() === x.to ? ' con uno spazio in più' : x.h.trim().toLowerCase() === x.to ? ' con le maiuscole' : ' scritto male?'})` : '')).join(', ')}.`, man ? { how: P.raw.length === 1 ? 'Dipende dal separatore: la prima riga viene letta tutta insieme.' : 'Se il nome è sbagliato, correggilo nella prima riga. Se la colonna è in più, toglila dal CSV con tutti i suoi valori.' } : { fix: hdrFix });
+        else add(s3, 'err', n, `${e.length === 1 ? 'C\'è una colonna non prevista' : `Ci sono ${e.length} colonne non previste`}: ${e.map(x => (x.h.trim() === '' ? 'una senza nome' + (x.drop ? ' e vuota' : '') : `'${x.h}'`) + (x.to ? ` (è '${x.to}'${x.h.trim() === x.to ? ' con uno spazio in più' : x.h.trim().toLowerCase() === x.to ? ' con le maiuscole' : ' scritto male?'})` : '')).join(', ')}.`, man ? { fmt: !oneCol && !P.hand.length, how: oneCol ? 'Dipende dal separatore: la prima riga viene letta tutta insieme.' : (P.hand.length ? '' : fmtTip + ' In alternativa correggi il tuo file. ') + 'Se il nome è sbagliato, correggilo nella prima riga. Se la colonna è in più, toglila dal CSV con tutti i suoi valori.' } : { fix: hdrFix });
       }
       if (!miss.length && !ext.length && hdr.join() !== spec.cols.join()) add(s3, 'warn', n, "Le colonne ci sono tutte, ma in un ordine diverso da quello delle linee guida. Il notebook lo accetta. Ogni colonna si sposta con i suoi dati: controlla che i valori corrispondano ai nomi delle colonne.", P.full ? { extra: true, fix: hdrFix } : { extra: true, how: "Per sicurezza usa l'ordine delle linee guida. C'è anche una colonna ripetuta o una riga con un numero diverso di valori: sistema prima quella." });
       const bad = []; p.rows.slice(1).forEach((r, i) => { if (r.length !== spec.cols.length && !(i === p.rows.length - 2 && r.length === 1 && r[0] === '')) bad.push(r.length === 1 && r[0] === '' ? `la riga ${p.lines[i + 1]} è vuota` : `la riga ${p.lines[i + 1]} ha ${PL(r.length, 'un solo valore', 'valori')} invece di ${spec.cols.length}`); });
@@ -603,6 +611,15 @@
 
     /* 8. GOCAD */
     const s8 = sec('gocad', 'Geometrie GOCAD', 'Come sono scritti i file .ts: righe ammesse, vertici e triangoli completi, nomi uguali agli ID dei CSV (la topografia in dem.ts si chiama "dem").');
+    // file troppo grandi per il browser: app.js ne legge solo l'inizio (skip = { size }), qui si spiega perché e cosa fare
+    R.skipped = Object.keys(byName).filter(n => byName[n].skip && REQUIRED.includes(n));
+    for (const n of R.skipped) {
+      const gb = b => (b / 1e9).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' GB', sz = byName[n].skip.size, st = n === 'dem.ts' ? gridStep(byName[n].bytes) : 0;
+      const more = ['perché: il browser non ha abbastanza memoria per un file così, e probabilmente avrebbe problemi anche Geo-IT3D'];
+      if (st) more.push(`quanto è fitto: nei primi vertici c'è un punto ogni ${st.toLocaleString('it-IT', { maximumFractionDigits: 1 })} m circa${st < 9 ? '; TINITALY, il DEM di riferimento delle linee guida, ne ha uno ogni 10 m' : ''}`);
+      const to = [10, 20, 40].filter(v => st && v > st * 1.5).slice(0, 2).map(v => `a ${v} m circa ${gb(sz * (st / v) ** 2)}`);
+      add(s8, 'warn', n, `Il file è troppo grande (${gb(sz)}): non l'ho caricato e non è stato controllato.`, { extra: true, block: true, skip: true, more, how: (n === 'dem.ts' ? `Ricampiona il DEM con un passo più largo e ritaglialo sull'area del modello${to.length ? ` (il file peserebbe, ${to.join(', ')})` : ''}, poi esportalo di nuovo` : 'Semplifica le superfici nel software di modellazione, riducendo il numero di triangoli, ed esporta di nuovo il file') + `. Poi ricarica qui solo ${n}.` });
+    }
     const bbox = {};
     for (const n of ['dem.ts', 'faults.ts', 'horizons.ts', 'units.ts']) {
       if (!txt[n]) continue;
@@ -640,7 +657,9 @@
           const good = new Set(names.filter(x => re.test(x)));
           const onlyG = [...good].filter(x => !csvIds.has(x)).sort(), onlyC = [...csvIds].filter(x => !good.has(x)).sort();
           if (onlyG.length) { e++; add(s8, 'err', n, `${onlyG.length === 1 ? 'Una geometria non ha la sua riga' : `${onlyG.length} geometrie non hanno la loro riga`} in ${sp.csv}: ${list(onlyG, 3)}.`, { how: `Aggiungi a ${sp.csv} una riga con questo id e i suoi attributi. Se la riga c'è ma l'id è scritto in modo diverso, correggilo; se la geometria non serve, toglila da ${n}.`, ids: onlyG }); }
-          if (onlyC.length) add(s8, 'warn', n, `${onlyC.length === 1 ? `Una riga di ${sp.csv} non ha` : `${onlyC.length} righe di ${sp.csv} non hanno`} la geometria in ${n}: ${list(onlyC, 3)}.`, { how: `Esporta in ${n} anche queste geometrie, con il nome uguale all'id. Se ci sono già ma con un nome diverso, correggi il nome. Se non fanno parte del modello, togli le righe dal CSV.` });
+          // nessun nome in comune: va detto chiaramente che le geometrie restano senza attributi
+          if (onlyC.length && !names.some(x => csvIds.has(x))) add(s8, 'warn', n, `Nessuna geometria è collegata ai suoi attributi: i nomi in ${n} (es. ${names.slice(0, 2).map(x => `'${x}'`).join(', ')}) non corrispondono a nessun id di ${sp.csv} (es. ${onlyC.slice(0, 2).map(x => `'${x}'`).join(', ')}).`, { how: `Gli attributi ci sono, ma senza lo stesso nome non si sa di quale geometria sono: in ${n} scrivi dopo 'name:' l'id della riga corrispondente del CSV. Finché non coincidono i colori non si possono controllare, e nell'anteprima 3D queste geometrie sono in fucsia.`, nolink: true });
+          else if (onlyC.length) add(s8, 'warn', n, `${onlyC.length === 1 ? `Una riga di ${sp.csv} non ha` : `${onlyC.length} righe di ${sp.csv} non hanno`} la geometria in ${n}: ${list(onlyC, 3)}.`, { how: `Esporta in ${n} anche queste geometrie, con il nome uguale all'id. Se ci sono già ma con un nome diverso, correggi il nome. Se non fanno parte del modello, togli le righe dal CSV.` });
         }
       }
       if (!e) add(s8, 'ok', n, `${objs.length} oggetti, ${nv.toLocaleString('it-IT')} vertici, ${nt.toLocaleString('it-IT')} triangoli`);
@@ -909,10 +928,11 @@
 
   /* ---------- correzioni automatiche ---------- */
   function fix(input, R) {
-    const out = {}, log = [];
-    for (const f of input) { const b = base(f.path); if (b && !b.startsWith('.') && !/__MACOSX/.test(f.path) && !out[b]) out[b] = f.bytes; }
+    const out = {}, log = [], sk = {}; // sk: file non letti perché troppo grandi, che passano oltre così come sono
+    for (const f of input) { const b = base(f.path); if (b && !b.startsWith('.') && !/__MACOSX/.test(f.path) && !out[b]) { out[b] = f.bytes; if (f.skip) sk[b] = f; } }
     const all = R.sections.flatMap(s => s.items).filter(i => i.fix);
-    for (const it of all) if (it.fix.rename) { const [a, b] = it.fix.rename; if (out[a] && !out[b]) { out[b] = out[a]; delete out[a]; log.push(`Rinominato '${a}' in '${b}'.`); } }
+    for (const it of all) if (it.fix.rename) { const [a, b] = it.fix.rename; if (out[a] && !out[b]) { out[b] = out[a]; delete out[a]; if (sk[a]) { sk[b] = sk[a]; delete sk[a]; } log.push(`Rinominato '${a}' in '${b}'.`); } }
+    const skipped = Object.entries(sk).map(([n, f]) => { delete out[n]; return Object.assign({}, f, { path: n }); });
     const enc = new TextEncoder();
     for (const n of Object.keys(out).filter(n => n.endsWith('.csv') || n.endsWith('.ts') || n.endsWith('.json'))) {
       if (isBig(n, out[n])) { const h = all.some(i => i.fix.tshdr === n), a = all.some(i => i.fix.tsatom === n), r = memo(out[n], 'fix' + h + a, () => fixBig(out[n], h, a, n)); if (r.ch.length) { out[n] = r.bytes; log.push(`${n}: ${r.ch.join(', ')}.`); } continue; }
@@ -942,7 +962,7 @@
       if (ch.length) { out[n] = enc.encode(t); log.push(`${n}: ${ch.join(', ')}.`); }
     }
     if (all.some(i => i.fix.zipRoot)) log.push('File spostati nella radice dello ZIP, dove li cerca Geo-IT3D.');
-    return { files: out, log };
+    return { files: out, log, skipped };
   }
 
   function report(R, meta) {
