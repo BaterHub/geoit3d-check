@@ -76,7 +76,7 @@
         ['#demoNote', 'Stai guardando l\'esempio', 'È un modello di test con errori voluti. Quando vuoi, carichi il tuo modello da qui.'],
         ['#vhead', 'L\'esito', 'Il pacchetto è conforme quando non ha errori; gli avvisi sono ammessi. Se Geo-IT3D non riuscirebbe a caricarlo, l\'esito lo dice anche quando il pacchetto è conforme alle regole del validatore.'],
         ['#plan', 'Cosa fare adesso', 'Qui applichi con un clic le correzioni automatiche (formato dei file, intestazioni dei CSV, unità di misura, codici scritti male), scarichi lo ZIP corretto e vedi cosa va corretto a mano. Passa sopra un pulsante per sapere cosa fa.'],
-        ['#filt', 'I problemi, uno per uno', 'Filtra per gravità e scegli se vederli per sezione o per oggetto. Ogni sezione rimanda al paragrafo delle linee guida.'],
+        ['#filt', 'I problemi, uno per uno', 'Filtra per gravità e scegli se vederli per sezione o per oggetto. Ci arrivi anche dai riquadri «Errori», «Avvisi» e «Superate» dell\'esito: un clic e l\'elenco è già filtrato. Ogni sezione rimanda al paragrafo delle linee guida.'],
         ['#secs [data-nk]', 'Spunte e note', 'Sotto ogni problema da correggere a mano segni se l\'hai corretto e, con «Aggiungi una nota», scrivi un promemoria per te o per un collega.'],
         ['#lista .li-sec', 'Le tue note, da scaricare', 'Tutto ciò che segni sotto i problemi compare qui da solo. Apri l\'elenco per rivederlo e scaricarlo in una tabella (.csv); le note finiscono anche nel log.'],
         ['#stage', 'L\'anteprima 3D', 'Clic sinistro: informazioni e problemi della geometria. Sinistro tenuto premuto: sposti il modello. Destro tenuto premuto: lo ruoti. Rotella: zoom.'],
@@ -91,10 +91,10 @@
         ['#stepper', 'A che punto sei', 'Tre passi: carica, correggi, scarica. Qui vedi quante correzioni sono automatiche e quante richiedono una tua decisione.'],
         ['#vhead', 'L\'esito del tuo modello', 'Il pacchetto è conforme quando non ha errori; gli avvisi sono ammessi.'],
         ['#plan', 'Cosa fare adesso', 'Prima applica le correzioni automatiche: si attiva lo ZIP corretto da scaricare. Poi correggi a mano ciò che richiede una tua decisione e aggiungi qui solo i file che hai cambiato.'],
-        ['#filt', 'Il dettaglio', 'Ogni voce dice dove è il problema e come correggerlo. Per un codice non valido puoi scegliere quello giusto da una lista, e descriptor.json si compila con un modulo nella sua sezione. Le voci «verifica aggiuntiva» sono controlli che il validatore ufficiale non fa.'],
+        ['#filt', 'Il dettaglio', 'I riquadri «Errori», «Avvisi» e «Superate» dell\'esito portano qui, con l\'elenco già filtrato. Ogni voce dice dove è il problema e come correggerlo. Per un codice non valido puoi scegliere quello giusto da una lista, e descriptor.json si compila con un modulo nella sua sezione. Le voci «verifica aggiuntiva» sono controlli che il validatore ufficiale non fa.'],
         ['#secs [data-nk]', 'Spunte e note', 'Sotto ogni problema da correggere a mano segni se l\'hai corretto e, con «Aggiungi una nota», scrivi un promemoria per te o per un collega.'],
         ['#lista .li-sec', 'Le tue note, da scaricare', 'Tutto ciò che segni sotto i problemi compare qui da solo. Apri l\'elenco per rivederlo e scaricarlo in una tabella (.csv); le note finiscono anche nel log.'],
-        ['.cm', 'Colori e linee guida', 'Confronta i colori del pacchetto con quelli attesi dalle linee guida (età, litologia, tipo di faglia) o evidenzia in fucsia le geometrie con il colore sbagliato.'],
+        ['.cm', 'Colori e linee guida', 'Confronta i colori del pacchetto con quelli attesi dalle linee guida (età, litologia, tipo di faglia) o evidenzia in fucsia le geometrie con il colore sbagliato, inesistente o mancante. Il tratteggio grigio indica un colore che non si può mostrare: la nota sotto il menu spiega perché.'],
         ['#dlRep', 'Il log', 'Il log riassume la verifica in un file di testo, da allegare alla consegna o da condividere.']
       ]
     }
