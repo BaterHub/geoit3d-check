@@ -94,7 +94,7 @@
         ['#filt', 'Il dettaglio', 'Ogni voce dice dove è il problema e come correggerlo. Per un codice non valido puoi scegliere quello giusto da una lista, e descriptor.json si compila con un modulo nella sua sezione. Le voci «verifica aggiuntiva» sono controlli che il validatore ufficiale non fa.'],
         ['#secs [data-nk]', 'Spunte e note', 'Sotto ogni problema da correggere a mano segni se l\'hai corretto e, con «Aggiungi una nota», scrivi un promemoria per te o per un collega.'],
         ['#lista .li-sec', 'Le tue note, da scaricare', 'Tutto ciò che segni sotto i problemi compare qui da solo. Apri l\'elenco per rivederlo e scaricarlo in una tabella (.csv); le note finiscono anche nel log.'],
-        ['.cm', 'Colori e linee guida', 'Confronta i colori del pacchetto con quelli attesi dalle linee guida (età, litologia, tipo di faglia) o evidenzia in magenta le geometrie con il colore sbagliato.'],
+        ['.cm', 'Colori e linee guida', 'Confronta i colori del pacchetto con quelli attesi dalle linee guida (età, litologia, tipo di faglia) o evidenzia in fucsia le geometrie con il colore sbagliato.'],
         ['#dlRep', 'Il log', 'Il log riassume la verifica in un file di testo, da allegare alla consegna o da condividere.']
       ]
     }

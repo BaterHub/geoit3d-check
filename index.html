@@ -114,7 +114,7 @@ section.band{padding:clamp(28px,4vw,52px) 0}
 .vhead p{margin:0}
 .counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}
 .counts button{font:inherit;color:inherit;text-align:left;background:var(--b);border:2px solid transparent;border-radius:var(--r);padding:10px 14px;cursor:pointer}
-.counts button[aria-pressed=true]{border-color:var(--c)}
+.counts button:hover:not(:disabled){border-color:var(--c)}.counts button:disabled{cursor:default}
 .counts b{display:block;font-size:2.5rem;font-weight:700;line-height:1;color:var(--c)}
 .actions{position:relative;display:grid;gap:10px;border:1px solid var(--line);border-radius:var(--r-lg);padding:22px 18px 18px;background:var(--bg);box-shadow:var(--shadow);overflow:hidden}
 .actions::before{content:"";position:absolute;inset:0 0 auto;height:4px;background:var(--carg-striscia)}

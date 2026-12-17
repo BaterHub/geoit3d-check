@@ -243,7 +243,7 @@ function render() {
   $('#vhead').style.setProperty('--c', V[2]);
   $('#vhead').innerHTML = `<p class="mute">${esc(name)} · ${state.input.length} file letti</p><h2>${esc(V[0])}</h2><p>${esc(V[1])}</p>`;
   const C = [['err', 'Errori', st.err, 'var(--err)', 'var(--errb)'], ['warn', 'Avvisi', st.warn, 'var(--warn)', 'var(--warnb)'], ['ok', 'Superate', st.ok, 'var(--ok)', 'var(--okb)']];
-  $('#counts').innerHTML = C.map(c => `<button type="button" data-f="${c[0]}" aria-pressed="${filter === c[0]}" style="--c:${c[3]};--b:${c[4]}"><b>${c[2]}</b>${c[1]}</button>`).join('');
+  $('#counts').innerHTML = C.map(c => `<button type="button" data-goto="${c[0]}" ${c[2] ? '' : 'disabled'} title="${c[2] ? 'Vai all\'elenco dei controlli, filtrato' : ''}" style="--c:${c[3]};--b:${c[4]}"><b>${c[2]}</b>${c[1]}</button>`).join('');
   const dl = dlState(F, manualItems.length, R.verdict !== 'err' && !nBlock);
   $('#plan').innerHTML = planHTML(F, manualItems, warnLeft, nBlock, dl);
   // passi: carica → correggi → scarica
@@ -279,7 +279,7 @@ function planHTML(F, manualItems, warnLeft, nBlock, dl) {
   for (const i of state.R.sections.flatMap(s => s.items).filter(i => i.skip)) out.push(`<section style="--c:var(--warn)"><h4>${esc(i.file)} non è stato caricato</h4><p>${esc(i.msg)} Gli altri file sono stati controllati normalmente.</p><ul>${i.more.map(m => `<li>${esc(m)}</li>`).join('')}</ul><p style="margin-top:10px"><b>Cosa fare:</b> ${esc(i.how)}</p><button class="btn" type="button" data-add="${esc(i.file)}">Ricarica ${esc(i.file)} più leggero</button></section>`);
   // nomi dei .ts e id dei CSV senza niente in comune: gli attributi non si collegano a nessuna geometria
   const noLink = state.R.sections.flatMap(s => s.items).filter(i => i.nolink);
-  if (noLink.length) out.push(`<section style="--c:var(--warn)"><h4>Geometrie e attributi non corrispondono</h4><ul>${noLink.map(i => `<li><b>${esc(i.file)}</b>: ${esc(i.msg)}</li>`).join('')}</ul><p style="margin-top:10px">Le righe nei CSV ci sono, ma senza lo stesso nome non si sa a quale geometria appartengono. Per questo il loro colore non si conosce e nell'anteprima 3D sono in fucsia.</p><p><b>Cosa fare:</b> nei file .ts scrivi dopo <code>name:</code> l'id della riga corrispondente del CSV.</p></section>`);
+  if (noLink.length) out.push(`<section style="--c:var(--warn)"><h4>Geometrie e attributi non corrispondono</h4><ul>${noLink.map(i => `<li><b>${esc(i.file)}</b>: ${esc(i.msg)}</li>`).join('')}</ul><p style="margin-top:10px">Le righe nei CSV ci sono, ma senza lo stesso nome non si sa a quale geometria appartengono. Per questo il loro colore non si conosce e nell'anteprima 3D sono tratteggiate in grigio.</p><p><b>Cosa fare:</b> nei file .ts scrivi dopo <code>name:</code> l'id della riga corrispondente del CSV.</p></section>`);
   const badCol = state.R.sections.flatMap(s => s.items).filter(i => i.badcol);
   if (badCol.length) out.push(`<section style="--c:var(--warn)"><h4>I colori non sono quelli dei modelli 3D</h4><ul>${badCol.map(i => `<li><b>${esc(i.file)}</b>: ${esc(i.msg.replace(/:$/, '.'))} ${esc(i.how)}</li>`).join('')}</ul><p style="margin-top:10px">Finché il colore non è valido, nell'anteprima 3D queste geometrie sono tratteggiate in grigio.</p></section>`);
   if (F.log.length) out.push(`<section style="--c:var(--accent)"><h4>${state.applied.length ? 'Ci sono altre correzioni automatiche' : 'Si corregge in automatico'}</h4><p>${state.applied.length ? 'Sono emerse dopo le ultime modifiche e non sono ancora applicate. ' : ''}Correzioni sicure, che non cambiano il significato dei dati: formato dei file, intestazioni dei CSV, codici scritti in modo diverso dalla codelist, unità di misura, intestazioni GOCAD.${state.applied.length ? '' : ' Se dopo queste ne emergono altre, vengono applicate anche quelle.'}</p>${list(F.log.map(l => `<li>${esc(l)}</li>`))}<button class="btn main" type="button" id="applyFix" data-tip="Corregge la copia caricata qui e ripete la verifica. I tuoi file originali non cambiano.">${state.applied.length ? 'Applica anche queste e ricontrolla' : 'Applica le correzioni e ricontrolla'}</button></section>`);
@@ -491,13 +491,12 @@ function renderSecs() {
   codeLists();
   $('#filt').innerHTML = `<span class="mute">Mostra:</span>` + [['all', 'Tutto'], ['err', 'Solo errori'], ['warn', 'Solo avvisi'], ['ok', 'Solo superate']].map(f => `<button class="btn" type="button" data-f="${f[0]}" aria-pressed="${filter === f[0]}">${f[1]}</button>`).join('')
     + `<span class="seg" role="group" aria-label="Raggruppa"><button type="button" data-view="sec" aria-pressed="${view === 'sec'}">Per controllo</button><button type="button" data-view="obj" aria-pressed="${view === 'obj'}">Per oggetto</button></span>`;
-  document.querySelectorAll('#counts button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === filter));
   if (view === 'obj') { renderObjs(); return; }
   $('#secs').innerHTML = R.sections.filter(s => filter === 'all' || s.items.some(i => i.level === filter)).map(s => {
     const n = { err: 0, warn: 0, ok: 0 }; s.items.forEach(i => n[i.level]++);
     const items = s.items.filter(i => filter === 'all' || i.level === filter), ref = REF[s.id];
     const refHTML = ref ? `<li class="ref"><span></span><details><summary>Esempio: come va scritto</summary><p class="mute">È un esempio generico, non viene dai tuoi file. <a href="${LG_URL}" target="_blank" rel="noopener">Linee guida</a> ${esc(ref[0])}</p><div class="exs"><div><b>Scritto bene</b><pre>${esc(ref[1])}</pre></div><div><b>Scritto male</b><pre>${esc(ref[2])}</pre></div></div></details></li>` : '';
-    return `<details class="sec" id="s-${s.id}" ${(n.err || s.items.some(i => i.block && i.level !== 'ok')) && filter !== 'ok' ? 'open' : ''}><summary><span class="dot ${n.err ? 'err' : n.warn ? 'warn' : s.items.length ? 'ok' : 'na'}">${n.err ? ICON.err : n.warn ? ICON.warn : s.items.length ? ICON.ok : '·'}</span><div><h3>${esc(s.title)}</h3><span class="mute">${esc(s.desc)}</span></div><span class="tally">${n.err ? `<i class="e">${n.err}</i>` : ''}${n.warn ? `<i class="w">${n.warn}</i>` : ''}${n.ok ? `<i class="o">${n.ok}</i>` : ''}</span></summary><ul class="items">${items.length ? items.map(i => itemHTML(i)).join('') : s.id === 'descriptor' && !s.items.length ? '' : '<li><span></span><span class="mute">Niente da mostrare con questo filtro.</span></li>'}${s.id === 'descriptor' ? descForm() : ''}${refHTML}</ul></details>`;
+    return `<details class="sec" id="s-${s.id}" ${(n.err || s.items.some(i => i.block && i.level !== 'ok')) && filter !== 'ok' || filter === 'warn' ? 'open' : ''}><summary><span class="dot ${n.err ? 'err' : n.warn ? 'warn' : s.items.length ? 'ok' : 'na'}">${n.err ? ICON.err : n.warn ? ICON.warn : s.items.length ? ICON.ok : '·'}</span><div><h3>${esc(s.title)}</h3><span class="mute">${esc(s.desc)}</span></div><span class="tally">${n.err ? `<i class="e">${n.err}</i>` : ''}${n.warn ? `<i class="w">${n.warn}</i>` : ''}${n.ok ? `<i class="o">${n.ok}</i>` : ''}</span></summary><ul class="items">${items.length ? items.map(i => itemHTML(i)).join('') : s.id === 'descriptor' && !s.items.length ? '' : '<li><span></span><span class="mute">Niente da mostrare con questo filtro.</span></li>'}${s.id === 'descriptor' ? descForm() : ''}${refHTML}</ul></details>`;
   }).join('');
 }
 /* ---------- descriptor.json: modulo per compilarlo nella pagina ---------- */
@@ -614,7 +613,8 @@ function editCSV(n, c, map) {
   redo(input); return cnt;
 }
 document.addEventListener('click', e => {
-  const f = e.target.closest('[data-f]'); if (f && state) { filter = f.dataset.f === filter && f.closest('#counts') ? 'all' : f.dataset.f; renderSecs(); return; }
+  const g = e.target.closest('[data-goto]'); if (g && state) { filter = g.dataset.goto; view = 'sec'; renderSecs(); $('#filt').scrollIntoView(); const b = $(`#filt [data-f="${filter}"]`); if (b) b.focus({ preventScroll: true }); return; }
+  const f = e.target.closest('[data-f]'); if (f && state) { filter = f.dataset.f; renderSecs(); return; }
   const v = e.target.closest('[data-view]'); if (v && state) { view = v.dataset.view; renderSecs(); return; }
   const sh = e.target.closest('[data-show]'); if (sh && V3) { e.preventDefault(); const m = V3.meshes.find(x => x.userData.s.name === sh.dataset.show); if (m) { select(m); focusOn(m); $('#vista').scrollIntoView({ behavior: 'smooth' }); } return; }
   const ap = e.target.closest('[data-capply]'); if (ap && state) {
@@ -632,7 +632,6 @@ $('#plan').addEventListener('click', e => {
     applyAll().then(() => { const b = $('#dlFix'); if (b) { b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); b.closest('section').classList.add('flash'); } });
   }
   const m = e.target.closest('[data-fmt]'); if (m) { save(m.dataset.fmt, new Blob([G.templates()[m.dataset.fmt]], { type: 'text/csv' })); return; }
-  const g = e.target.closest('[data-goto]'); if (g) { filter = g.dataset.goto; view = 'sec'; render(); $('#filt').scrollIntoView(); }
   if (e.target.closest('#reUp')) { addAs = ''; reUp = true; const inp = $('#inAdd'); inp.multiple = true; inp.accept = '.zip,.csv,.ts,.json'; inp.click(); }
   const dl = e.target.closest('#dlFix'); if (dl) { if (dl.getAttribute('aria-disabled') === 'true') toast(dl.dataset.tip); else dlFix(); }
 });
@@ -766,13 +765,13 @@ function build3d() {
   R.surfaces.forEach(s => { for (let k = 0; k < s.xyz.length; k++) { const a = k % 3, v = s.xyz[k]; if (v < bb[a]) bb[a] = v; if (v > bb[a + 3]) bb[a + 3] = v; } });
   const cx = (bb[0] + bb[3]) / 2, cy = (bb[1] + bb[4]) / 2, cz = (bb[2] + bb[5]) / 2, sc = 100 / Math.max(bb[3] - bb[0], bb[4] - bb[1], 1);
   // colore del pacchetto, colore atteso dalle linee guida (Tabelle 2 e 5) e color_tone di ogni geometria
-  // geometria senza riga nel CSV: fucsia, come le incoerenze. Colore mancante o inesistente: tratteggio grigio, cioè "nessun colore"
-  const CMAP = { 'faults.ts': ['main_fault_attributes.csv', 'color_fault', BAD], 'horizons.ts': ['main_horizon_attributes.csv', 'color_surface', BAD], 'units.ts': ['main_unit_attributes.csv', 'color_unit', BAD], 'dem.ts': [null, null, '#c6d99e'] };
+  // senza riga nel CSV, colore mancante o inesistente: tratteggio grigio, cioè "nessun colore". Il fucsia c'è solo in «evidenzia le incoerenze»
+  const CMAP = { 'faults.ts': ['main_fault_attributes.csv', 'color_fault', NOCOL], 'horizons.ts': ['main_horizon_attributes.csv', 'color_surface', NOCOL], 'units.ts': ['main_unit_attributes.csv', 'color_unit', NOCOL], 'dem.ts': [null, null, '#c6d99e'] };
   const wrong = new Set(R.sections.flatMap(x => x.items).filter(i => i.kind === 'color').flatMap(i => i.ids || []));
   const colors = s => {
     const map = CMAP[s.file], t = map[0] && R.tables[map[0]], row = t && t.rows.find(r => r.id === s.name), code = row && row[map[1]];
     // why: perché il colore non si conosce
-    const nocol = !!map[0] && !!row && !hexOf(code), col = nocol ? NOCOL : hexOf(code) || map[2], C = D.carg, why = !map[0] || hexOf(code) ? '' : row ? (code ? `il colore ${code} non esiste` : 'senza colore') : 'senza riga nel CSV';
+    const nocol = !!map[0] && !hexOf(code), col = nocol ? NOCOL : hexOf(code) || map[2], C = D.carg, why = !map[0] || hexOf(code) ? '' : row ? (code ? `il colore ${code} non esiste` : 'senza colore') : 'senza riga nel CSV';
     // exp: colore atteso; noexp: non si può ricavare; rock: per quel tipo di roccia sono ammessi più colori, se ne mostra uno
     let exp = col, rock = 0;
     if ((wrong.has(s.name) || nocol) && C && row) {
@@ -818,17 +817,17 @@ function build3d() {
   }).join('');
   const nBad = meshes.filter(m => m.userData.bad && !m.userData.why).length;
   const noRow = meshes.filter(m => m.userData.why === 'senza riga nel CSV').length, noCol = meshes.filter(m => m.userData.why).length - noRow, nAttr = meshes.filter(m => !m.userData.dem).length, note = [];
-  if (noRow) note.push(`${noRow} ${noRow === 1 ? 'geometria è in fucsia perché ha un problema: il suo nome nel .ts non corrisponde a nessun ID del CSV, quindi il suo colore non si conosce' : 'geometrie sono in fucsia perché hanno un problema: i loro nomi nei .ts non corrispondono a nessun ID dei CSV, quindi i loro colori non si conoscono'}.`);
+  if (noRow) note.push(`${noRow} ${noRow === 1 ? 'geometria è tratteggiata in grigio: il suo nome nel .ts non corrisponde a nessun ID del CSV, quindi il suo colore non si conosce' : 'geometrie sono tratteggiate in grigio: i loro nomi nei .ts non corrispondono a nessun ID dei CSV, quindi i loro colori non si conoscono'}.`);
   if (noCol) note.push(`${noCol} ${noCol === 1 ? 'geometria è tratteggiata in grigio: il suo colore nel CSV manca o non esiste nella palette delle linee guida, quindi non si può mostrare' : 'geometrie sono tratteggiate in grigio: i loro colori nel CSV mancano o non esistono nella palette delle linee guida, quindi non si possono mostrare'}.`);
   if (nBad) note.push(`${nBad} ${nBad === 1 ? 'geometria ha' : 'geometrie hanno'} un colore diverso da quello delle linee guida.`);
   else if (nAttr > noRow + noCol) note.push(note.length ? 'Gli altri colori sono coerenti con le linee guida.' : 'Tutti i colori sono coerenti con le linee guida.');
   // la nota cambia con la scelta del menu «Colori»
-  const nOf = f => meshes.filter(m => f(m.userData)).length, pl = (n, a, b) => `${n} ${n === 1 ? a : b}`, nRock = nOf(u => u.rock), nNo = nOf(u => u.noexp), nFx = nOf(u => u.bad || u.why);
+  const nOf = f => meshes.filter(m => f(m.userData)).length, pl = (n, a, b) => `${n} ${n === 1 ? a : b}`, nRock = nOf(u => u.rock), nNo = nOf(u => u.noexp) - noRow, nFx = nOf(u => u.bad || u.why);
   const rocks = [...new Set(meshes.map(m => m.userData.rock).filter(Boolean))];
   V3.note = { pkg: note.join(' '),
     exp: [nRock && `Per ${pl(nRock, 'geometria', 'geometrie')} senza un'età valida il colore dipende dal tipo di roccia e se ne può scegliere uno fra più: ${rocks.map(r => (D.carg.metamorphic.includes(r) ? `${D.carg.metamorphic.join(', ')} per le metamorfiche` : `${D.carg.igneous.join(', ')} per le plutoniche e vulcaniche`) + ` (qui è mostrato ${r})`).join('; ')}.`,
       nNo && `${pl(nNo, 'geometria è tratteggiata', 'geometrie sono tratteggiate')} in grigio: senza un'età valida il colore atteso non si può ricavare.`,
-      noRow && `${pl(noRow, 'geometria è', 'geometrie sono')} in fucsia: senza la riga nel CSV il colore atteso non si può ricavare.`].filter(Boolean).join(' ') || 'Ogni geometria ha il colore previsto dalle linee guida.',
+      noRow && `${pl(noRow, 'geometria è tratteggiata', 'geometrie sono tratteggiate')} in grigio: senza la riga nel CSV il colore atteso non si può ricavare.`].filter(Boolean).join(' ') || 'Ogni geometria ha il colore previsto dalle linee guida.',
     diff: nFx ? `${pl(nFx, 'geometria è', 'geometrie sono')} in fucsia: il colore manca, non esiste o non è quello delle linee guida, oppure il nome nel .ts non ha una riga nel CSV. Le altre sono in grigio.` : 'Nessuna incoerenza nei colori.' };
   syncLegend(); showInfo(null); paint();
   requestAnimationFrame(V3.size);
@@ -836,7 +835,7 @@ function build3d() {
 // a parità di quota (il tetto di un'unità coincide con la sua superficie e con la topografia) si vede una geometria sola, senza macchie:
 // prima le faglie, poi unità, superfici e DEM. I valori spostano indietro la profondità di pochi millesimi della distanza
 const BACK = { 'faults.ts': 1, 'units.ts': 20, 'horizons.ts': 90, 'dem.ts': 800 };
-const BAD = '#ff2bd6'; // fucsia: c'è un problema
+const BAD = '#ff2bd6'; // fucsia: solo in «evidenzia le incoerenze»
 const NOCOL = '#d5dade', HATCH = 'repeating-linear-gradient(135deg,#d5dade 0 3px,#3f4448 3px 6px)'; // tratteggio: il colore scritto nel CSV non esiste
 // colore di un codice della palette: solo numeri interi, come nella verifica («15%» non è 15)
 const hexOf = n => n != null && /^\s*\d+(\.0+)?\s*$/.test(n) ? D.colors[String(parseInt(n, 10))] : undefined;
