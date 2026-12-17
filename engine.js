@@ -97,9 +97,9 @@
     d.to.forEach(([k, c]) => { did.push(`${q(H[k].trim() === c ? H[k] : H[k].trim())} → ${q(c)}`); H[k] = c; });
     if (!d.full && !d.blank.length && !d.drop.length) return [[H].concat(rows.slice(1)), did];
     const idx = H.map((c, k) => k).filter(k => !d.drop.includes(k)), all = idx.map(k => [H[k], k]).concat(d.blank.map(c => [c, -1]));
-    if (d.full) { const a = all.map(x => x[0]).join(); all.sort((x, y) => CSV[n].cols.indexOf(x[0]) - CSV[n].cols.indexOf(y[0])); if (!d.blank.length && a !== all.map(x => x[0]).join()) did.push('colonne nell\'ordine delle linee guida, ognuna con i suoi dati (controlla che i valori corrispondano ai nomi)'); }
-    if (d.drop.length) did.push(d.drop.length === 1 ? 'tolta una colonna vuota senza nome' : `tolte ${d.drop.length} colonne vuote senza nome`);
-    if (d.blank.length) did.push(`${d.blank.length === 1 ? 'aggiunta la colonna' : 'aggiunte le colonne'} ${d.blank.map(q).join(', ')}${d.blank.every(uomOf) ? '' : ', da compilare se hai i dati'}`);
+    if (d.full) { const a = all.map(x => x[0]).join(); all.sort((x, y) => CSV[n].cols.indexOf(x[0]) - CSV[n].cols.indexOf(y[0])); if (!d.blank.length && a !== all.map(x => x[0]).join()) did.push('mette le colonne nell\'ordine delle linee guida, ognuna con i suoi dati (controlla che i valori corrispondano ai nomi)'); }
+    if (d.drop.length) did.push(d.drop.length === 1 ? 'toglie una colonna vuota senza nome' : `toglie ${d.drop.length} colonne vuote senza nome`);
+    if (d.blank.length) did.push(`${d.blank.length === 1 ? 'aggiunge la colonna' : 'aggiunge le colonne'} ${d.blank.map(q).join(', ')}${d.blank.every(uomOf) ? '' : ', da compilare se hai i dati'}`);
     return [[all.map(x => x[0])].concat(rows.slice(1).map(r => r.length === 1 && r[0] === '' ? r : all.map(([c, k]) => k < 0 ? uomOf(c) : r[k]))), did];
   }
 
@@ -242,7 +242,7 @@
   function fixBig(bytes, hdr, atom, file) {
     const bom = bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF, utf8 = utf8ok(bytes), b = bom && utf8 ? bytes.subarray(3) : bytes, N = b.length, ch = [];
     const cr = b.indexOf(13) >= 0; let hi = 0, at = null, hf = null;
-    if (!utf8) ch.push('convertito in UTF-8'); if (bom && utf8) ch.push('tolto il BOM'); if (cr) ch.push('fine riga LF');
+    if (!utf8) ch.push('converte in UTF-8'); if (bom && utf8) ch.push('toglie il BOM'); if (cr) ch.push('mette la fine riga LF');
     if (utf8 && !hdr && !atom) {
       if (!cr) return { bytes: b, ch };
       const out = new Uint8Array(N); let k = 0;
@@ -262,7 +262,7 @@
       if (at) L = L.map(at.line);
       const r = enc.encodeInto(L.join('\n') + (last === '' && L.length ? '\n' : ''), out.subarray(k)); k += r.written; i = j;
     }
-    if (hf && hf.n()) ch.push(`intestazioni GOCAD sistemate (${hf.n()})`); if (at && at.n()) ch.push(`${at.n()} righe ATOM trasformate in VRTX`);
+    if (hf && hf.n()) ch.push(`sistema le intestazioni GOCAD (${hf.n()})`); if (at && at.n()) ch.push(`trasforma ${at.n()} righe ATOM in VRTX`);
     return { bytes: out.subarray(0, k), ch };
   }
   // righe dell'intestazione di un oggetto (fra 'GOCAD TSurf' e i vertici). Di HEADER { … } Geo-IT3D usa solo 'name', e le altre righe
@@ -603,7 +603,7 @@
           e++; const u = [...new Set(b.map(o => o[c]))], mc = u.filter(manual), noInt = b.every(o => !intLike(o[c]));
           const pal = c === 'color_fault' ? "Nei modelli 3D il colore di una faglia è il numero della Tabella 5 delle linee guida, scelto in base al tipo di faglia, per esempio 100 per una faglia normale." : "Nei modelli 3D il colore è il numero della Tabella 2 delle linee guida, scelto in base all'età; fanno eccezione le rocce plutoniche e vulcaniche (79–82) e quelle metamorfiche (84, 86, 87, 90).";
           const why = mc.length ? `${mc.slice(0, 2).map(v => `'${v}'`).join(' e ')}${mc.length > 1 ? ' sembrano codici' : ' sembra un codice'} del Manuale Cromatico, che serve per stampare il foglio geologico (Quaderno 15, §11.2), non per i modelli 3D. ` : 'Non si possono usare il nome del colore, il codice esadecimale o i valori RGB. ';
-          add(s7, 'err', n, ...column(c, noInt ? 'un colore non è un numero intero' : 'un colore non esiste nella palette', noInt ? 'colori non sono numeri interi' : 'colori non esistono nella palette', b, { badcol: true, how: `${why}${pal} I numeri sono in «Cerca un codice».`, codes: c, bad: u }));
+          add(s7, 'err', n, ...column(c, noInt ? 'un colore non è un numero intero' : 'un colore non esiste nella palette', noInt ? 'colori non sono numeri interi' : 'colori non esistono nella palette', b, { badcol: true, how: `${why}${pal} I numeri sono in «Cerca un codice».` }));
           continue;
         }
         if (b.length) {
@@ -712,7 +712,7 @@
     if (cms.size > 1) add(s3, 'warn', null, `Nei CSV la colonna 'code_model' ha valori diversi: ${list([...cms])}.`, { extra: true, how: 'Di solito il pacchetto descrive un solo modello: scrivi lo stesso codice in tutte le righe di tutti i CSV, uguale al code del descriptor.json.' });
 
     /* 10. colori ed età secondo le linee guida (tutta verifica aggiuntiva) */
-    const s10 = sec('carg', 'Colori, trasparenza ed età', 'Verifica aggiuntiva dalle linee guida ISPRA: colore delle faglie per tipo (Tabella 5), colore di superfici e unità per età o tipo di roccia (Tabella 2), valori di color_tone, ordine delle età.');
+    const s10 = sec('carg', 'Colori, trasparenza ed età', 'Verifica aggiuntiva dalle linee guida ISPRA: colore delle faglie per tipo (Tabella 5), colore di superfici e unità per età o tipo di roccia (Tabella 2), valori di color_tone, ordine cronologico delle età di superfici e unità.');
     const C = D.carg, X = { extra: true };
     if (C) {
       const A = C.ages, ageOf = v => isNA(v) ? null : A[String(v).trim().toUpperCase()] || null;
@@ -736,7 +736,9 @@
       ];
       for (const [n, cc, older, younger, lith, one, many] of spec) {
         const t = T[n]; if (!t || !t.H.includes(cc)) continue;
-        const wrongCol = [], wrongRock = [], wrongTone = [], inverted = [];
+        const wrongCol = [], wrongRock = [], wrongTone = [], inverted = [], pal = new Set((D.domains[cc] || []).map(Number));
+        // "coerenti" si dice solo se ogni riga ha un colore della palette e le due età
+        const all = t.rows.every(o => pal.has(colOf(o[cc])) && ageOf(o[older]) && ageOf(o[younger]));
         for (const o of t.rows) {
           const a = ageOf(o[older]), b = ageOf(o[younger]), col = colOf(o[cc]);
           if (a && b && a.b < b.b && a.t < b.t) inverted.push(o);
@@ -769,8 +771,45 @@
         if (wrongCol.length) add(s10, 'warn', n, ...detail(`Il colore (${cc}) non corrisponde all'età in ${PL(wrongCol.length, n === 'main_unit_attributes.csv' ? "un'unità" : 'una superficie', many)}`, wrongCol.map(x => `${lab(x)} ha ${x.col}${x.sug ? `, per ${nm(x.sug[1])} il colore è ${x.sug[0]}` : ''}`), { extra: true, kind: 'color', ids: ids(wrongCol.map(x => x.o)), how: `In '${cc}' scrivi il colore dell'età (Tabella 2). Solo per le rocce plutoniche e vulcaniche (79–82) e metamorfiche (84, 86, 87, 90) il colore dipende dal tipo di roccia.` }));
         if (wrongRock.length) add(s10, 'warn', n, ...detail(`Il colore è quello delle rocce ${wrongRock[0].rk === 'igneous' ? 'plutoniche o vulcaniche' : 'metamorfiche'}, ma la litologia è di altro tipo, in ${PL(wrongRock.length, n === 'main_unit_attributes.csv' ? "un'unità" : 'una superficie', many)}`, wrongRock.map(x => `${x.o.id} ha colore ${x.col} e litologia ${x.l}${lith ? '' : ' (unità sopra e sotto)'}`), { extra: true, kind: 'color', ids: ids(wrongRock.map(x => x.o)), how: `I colori 79–82 sono per le rocce ignee (codici RI e RV), 84–90 per quelle metamorfiche (RM). Per le altre rocce scrivi in '${cc}' il colore dell'età; se è sbagliata la litologia, correggi quella.` }));
         if (wrongTone.length) add(s10, 'warn', n, ...detail(`La tonalità (color_tone) non è fra quelle previste in ${PL(wrongTone.length, n === 'main_unit_attributes.csv' ? "un'unità" : 'una superficie', many)}`, wrongTone.map(x => `${x.o.id} ha ${x.v}, ${x.ok.length === 1 ? 'è ammesso solo' : 'sono ammessi'} ${x.ok.join(', ')}`), { extra: true, ids: ids(wrongTone.map(x => x.o)), how: `In 'color_tone' va la percentuale del colore: per un periodo solo 100, per un'epoca 100, 70 o 50, per un'età-piano 100, 70, 50, 30 o 10, per le rocce plutoniche, vulcaniche e metamorfiche solo 100.${wrongTone.some(x => String(x.v).trim() === '1') ? ' Se con 1 intendevi "opaco", scrivi 100.' : ''}` }));
-        if (inverted.length) add(s10, 'warn', n, ...detail(`Le due età (${older} e ${younger}) sono invertite in ${PL(inverted.length, n === 'main_unit_attributes.csv' ? "un'unità" : 'una superficie', many)}`, inverted.map(x => `${x.id} ha ${older} ${x[older]} (${nm(x[older])}), più recente di ${younger} ${x[younger]} (${nm(x[younger])})`), { extra: true, ids: ids(inverted), how: `In '${older}' va l'età più antica, in '${younger}' la più recente: scambia i due codici.` }));
-        if (!wrongCol.length && !wrongRock.length && !wrongTone.length && !inverted.length && t.rows.length) add(s10, 'ok', n, 'Colori, color_tone ed età coerenti con le linee guida', X);
+        if (inverted.length) add(s10, 'warn', n, ...detail(`Le due età (${older} e ${younger}) sono invertite in ${PL(inverted.length, n === 'main_unit_attributes.csv' ? "un'unità" : 'una superficie', many)}`, inverted.map(x => `${x.id} ha ${older} ${x[older]} (${nm(x[older])}), più recente di ${younger} ${x[younger]} (${nm(x[younger])})`), { extra: true, ids: ids(inverted), how: n === 'main_unit_attributes.csv' ? "In 'age_low' va l'età del letto, la più antica; in 'age_up' quella del tetto, la più recente. Scambia i due codici." : "In 'age_min_surface' va l'età più antica, in 'age_max_surface' la più recente. Scambia i due codici." }));
+        if (!wrongCol.length && !wrongRock.length && !wrongTone.length && !inverted.length && t.rows.length && all) add(s10, 'ok', n, 'Colori, color_tone ed età coerenti con le linee guida', X);
+      }
+      /* cronologia: si segnala solo ciò che è impossibile, cioè intervalli di età che non si toccano nell'ordine sbagliato */
+      {
+        const HN = 'main_horizon_attributes.csv', UN = 'main_unit_attributes.csv', H = T[HN], U = T[UN];
+        // intervallo di età di una riga; null se manca, non è nella codelist o è già segnalato come invertito
+        const span = (o, oc, yc) => { const a = ageOf(o[oc]), b = ageOf(o[yc]); if (!a && !b || (a && b && a.b < b.b && a.t < b.t)) return null; const s = [a, b].filter(Boolean), q = [o[yc], o[oc]].filter(ageOf).map(v => nm(String(v).trim().toUpperCase())); return { b: Math.max(...s.map(z => z.b)), t: Math.min(...s.map(z => z.t)), x: [...new Set(q)].join('–') }; };
+        const older = (a, b) => a && b && a.t >= b.b; // a è tutta più antica di b
+        const has = (t, ...c) => t && c.every(x => t.H.includes(x)), map = (t, oc, yc) => { const m = new Map(); if (has(t, 'id', oc, yc)) t.rows.forEach(o => { if (OBJ_ID.test(o.id || '') && !m.has(o.id)) m.set(o.id, { o, a: span(o, oc, yc) }); }); return m; };
+        const SM = map(H, 'age_min_surface', 'age_max_surface'), UM = map(U, 'age_low', 'age_up');
+        // numerazione: il primo numero dell'id cresce dal più giovane al più antico
+        for (const [n, M, what, pg] of [[HN, SM, 'superfici', 10], [UN, UM, 'unità', 20]]) {
+          const g = new Map(); M.forEach((v, id) => { if (!v.a) return; const k = id.slice(0, 8), z = g.get(k); if (!z) g.set(k, { k, b: v.a.b, t: v.a.t, x: [v.a.x], ids: [id] }); else { z.b = Math.max(z.b, v.a.b); z.t = Math.min(z.t, v.a.t); if (!z.x.includes(v.a.x)) z.x.push(v.a.x); z.ids.push(id); } });
+          const L = [...g.values()].sort((a, b) => a.k < b.k ? -1 : 1), tx = z => `${z.k} (${z.x.slice(0, 2).join(', ')}${z.x.length > 2 ? '…' : ''})`, bad = [];
+          L.forEach((z, i) => { const y = L.slice(i + 1).filter(w => older(z, w)); if (y.length) bad.push({ z, y }); });
+          if (bad.length) add(s10, 'warn', n, ...detail(`La numerazione degli id non segue l'ordine delle età`, bad.map(x => `${tx(x.z)} è più antica di ${x.y.slice(0, 2).map(tx).join(' e ')}${x.y.length > 2 ? (x.y.length === 3 ? " e di un'altra" : ` e di altre ${x.y.length - 2}`) : ''}, che ${x.y.length === 1 ? 'ha' : 'hanno'} un numero più alto`), { extra: true, ids: bad.flatMap(x => x.z.ids), ref: `§3.2, ${n}, campo id, pag. ${pg}`, how: `Il primo numero dell'id deve crescere dalle ${what} più giovani alle più antiche: la più giovane è ${n === HN ? 'SRF' : 'UNT'}_0001. Se le età sono giuste, rinumera gli id in tutti i CSV e nei file .ts; se è sbagliata un'età, correggi quella.` }));
+        }
+        // superfici e unità a contatto: chi sta sopra non può essere tutto più antico di chi sta sotto. Intrusive e metamorfiche non seguono questa regola
+        const crys = id => UM.has(id) && /^(RI-IN|RM-)/i.test(UM.get(id).o.type_lithology_main || ''), unit = id => { const u = UM.get(id); return u && u.a && !crys(id) ? u : null; };
+        const skip = new Set(); SM.forEach((s, id) => { if (crys(s.o.id_ref_unit_up) || crys(s.o.id_ref_unit_down)) skip.add(id); }); UM.forEach((u, id) => { if (crys(id)) skip.add(u.o.id_surface_top).add(u.o.id_surface_bottom); });
+        const seen = new Set(), pH = [], pU = [], iH = new Set(), iU = new Set();
+        const top = (s, u) => older(SM.get(s).a, UM.get(u).a), bot = (s, u) => older(UM.get(u).a, SM.get(s).a);
+        const a = v => `(${v.a.x})`;
+        SM.forEach((s, id) => {
+          if (skip.has(id)) return;
+          const up = unit(s.o.id_ref_unit_up), dw = unit(s.o.id_ref_unit_down), iu = s.o.id_ref_unit_up, id2 = s.o.id_ref_unit_down;
+          if (up && dw && older(up.a, dw.a)) { pH.push(`${id} ha sopra ${iu} ${a(up)}, più antica di ${id2} ${a(dw)} che sta sotto`); iH.add(id); }
+          if (up && bot(id, iu)) { pH.push(`${id} ${a(s)} è più recente dell'unità che ha sopra, ${iu} ${a(up)}`); iH.add(id); seen.add(id + iu); }
+          if (dw && top(id, id2)) { pH.push(`${id} ${a(s)} è più antica dell'unità che ha sotto, ${id2} ${a(dw)}`); iH.add(id); seen.add(id + id2); }
+        });
+        UM.forEach((u, id) => {
+          if (!unit(id)) return; const st = u.o.id_surface_top, sb = u.o.id_surface_bottom;
+          if (SM.has(st) && !skip.has(st) && !seen.has(st + id) && top(st, id)) { pU.push(`${id} ${a(u)} ha al tetto ${st} ${a(SM.get(st))}, che è più antica`); iU.add(id); }
+          if (SM.has(sb) && !skip.has(sb) && !seen.has(sb + id) && bot(sb, id)) { pU.push(`${id} ${a(u)} ha al letto ${sb} ${a(SM.get(sb))}, che è più recente`); iU.add(id); }
+        });
+        const how = "Una superficie non può essere più antica dell'unità che chiude al tetto, né più recente di quella che le sta sopra. Controlla le età e quali unità stanno sopra e sotto. Se la successione è davvero rovesciata, non fare niente.";
+        if (pH.length) add(s10, 'warn', HN, ...detail('Le età non sono compatibili con la posizione di superfici e unità', pH, { extra: true, ids: [...iH], ref: `§3.2, ${HN}, campi id_ref_unit_up e id_ref_unit_down, pag. 15`, how }));
+        if (pU.length) add(s10, 'warn', UN, ...detail('Le età non sono compatibili con le superfici di tetto e di letto', pU, { extra: true, ids: [...iU], ref: `§3.2, ${UN}, campi id_surface_top e id_surface_bottom, pag. 36`, how }));
       }
       const tones = 'main_fault_attributes.csv';
       if (T[tones] && T[tones].H.includes('color_tone')) { const b = T[tones].rows.filter(o => !isNA(o.color_tone) && !(intLike(o.color_tone) && [100, 70, 50, 30, 10, 0].includes(Number(o.color_tone)))); if (b.length) add(s10, 'warn', tones, ...column('color_tone', 'una tonalità non è fra quelle previste', 'tonalità non sono fra quelle previste', b, { extra: true, how: `In 'color_tone' va la percentuale del colore: 100, 70, 50, 30, 10 o 0.${b.some(o => String(o.color_tone).trim() === '1') ? ' Se con 1 intendevi "opaco", scrivi 100.' : ''}` })); }
@@ -941,39 +980,44 @@
     const out = {}, log = [], sk = {}; // sk: file non letti perché troppo grandi, che passano oltre così come sono
     for (const f of input) { const b = base(f.path); if (b && !b.startsWith('.') && !/__MACOSX/.test(f.path) && !out[b]) { out[b] = f.bytes; if (f.skip) sk[b] = f; } }
     const all = R.sections.flatMap(s => s.items).filter(i => i.fix);
-    for (const it of all) if (it.fix.rename) { const [a, b] = it.fix.rename; if (out[a] && !out[b]) { out[b] = out[a]; delete out[a]; if (sk[a]) { sk[b] = sk[a]; delete sk[a]; } log.push(`Rinominato '${a}' in '${b}'.`); } }
+    for (const it of all) if (it.fix.rename) { const [a, b] = it.fix.rename; if (out[a] && !out[b]) { out[b] = out[a]; delete out[a]; if (sk[a]) { sk[b] = sk[a]; delete sk[a]; } log.push(`Rinomina '${a}' in '${b}'.`); } }
     const skipped = Object.entries(sk).map(([n, f]) => { delete out[n]; return Object.assign({}, f, { path: n }); });
     const enc = new TextEncoder();
     for (const n of Object.keys(out).filter(n => n.endsWith('.csv') || n.endsWith('.ts') || n.endsWith('.json'))) {
       if (isBig(n, out[n])) { const h = all.some(i => i.fix.tshdr === n), a = all.some(i => i.fix.tsatom === n), r = memo(out[n], 'fix' + h + a, () => fixBig(out[n], h, a, n)); if (r.ch.length) { out[n] = r.bytes; log.push(`${n}: ${r.ch.join(', ')}.`); } continue; }
       const d = decode(out[n]); let t = d.text; const ch = [];
-      if (!d.utf8) ch.push('convertito in UTF-8'); if (d.bom) ch.push('tolto il BOM');
-      if (/\r\n?/.test(t)) { t = t.replace(/\r\n?/g, '\n'); ch.push('fine riga LF'); }
+      if (!d.utf8) ch.push('converte in UTF-8'); if (d.bom) ch.push('toglie il BOM');
+      if (/\r\n?/.test(t)) { t = t.replace(/\r\n?/g, '\n'); ch.push('mette la fine riga LF'); }
       if (n.endsWith('.csv')) {
         const sepFix = all.find(i => i.fix.sep && i.fix.sep[0] === n);
-        if (sepFix) { const p = parseCSV(t, sepFix.fix.sep[1]); t = p.rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; ch.push('separatore virgola'); }
+        if (sepFix) { const p = parseCSV(t, sepFix.fix.sep[1]); t = p.rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; ch.push('usa la virgola come separatore'); }
         const hd = all.find(i => i.fix.hdr && i.fix.hdr[0] === n);
         if (hd) { const [rows, did] = applyHeader(n, parseCSV(t, ',').rows, hd.fix.hdr[1]); if (did.length) t = rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; if (did.length) ch.push('intestazione: ' + did.join(', ')); }
         const fu = all.filter(i => i.fix.fillUom && i.fix.fillUom[0] === n);
-        if (fu.length) { const p = parseCSV(t, ','), H = p.rows[0]; fu.forEach(i => { const k = H.indexOf(i.fix.fillUom[1]); p.rows.slice(1).forEach(r => { if (r.length > k && !(r[k] || '').trim()) r[k] = i.fix.fillUom[2]; }); }); t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('unità di misura nelle colonne vuote'); }
+        if (fu.length) { const p = parseCSV(t, ','), H = p.rows[0]; fu.forEach(i => { const k = H.indexOf(i.fix.fillUom[1]); p.rows.slice(1).forEach(r => { if (r.length > k && !(r[k] || '').trim()) r[k] = i.fix.fillUom[2]; }); }); t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('scrive le unità di misura nelle colonne vuote'); }
         const rp = all.filter(i => i.fix.replace && i.fix.replace[0] === n);
         if (rp.length) { const p = parseCSV(t, ','), H = p.rows[0]; rp.forEach(i => { const k = H.indexOf(i.fix.replace[1]), m = i.fix.replace[2]; p.rows.slice(1).forEach(r => { if (r[k] in m) r[k] = m[r[k]]; }); ch.push(Object.entries(m).map(([a, b]) => `${i.fix.replace[1]} '${a}' → ${b === '' ? 'cella vuota' : `'${b}'`}`).join(', ')); }); t = p.rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; }
         const dec = all.find(i => i.fix.decimals && i.fix.decimals[0] === n);
-        if (dec) { const p = parseCSV(t, ','), H = p.rows[0]; const ks = dec.fix.decimals[1].map(c => H.indexOf(c)); p.rows.slice(1).forEach(r => ks.forEach(k => { if (/^[+-]?\d+$/.test((r[k] || '').trim())) r[k] = r[k].trim() + '.0'; })); t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('rigetti con decimale'); }
+        if (dec) { const p = parseCSV(t, ','), H = p.rows[0]; const ks = dec.fix.decimals[1].map(c => H.indexOf(c)); p.rows.slice(1).forEach(r => ks.forEach(k => { if (/^[+-]?\d+$/.test((r[k] || '').trim())) r[k] = r[k].trim() + '.0'; })); t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('scrive i rigetti con il decimale'); }
         // celle singole (es. colore della faglia dal tipo): [file, colonna, [[riga, valore], …]]
         const cl = all.filter(i => i.fix.cells && i.fix.cells[0] === n);
-        if (cl.length) { const p = parseCSV(t, ','), H = p.rows[0]; cl.forEach(i => { const k = H.indexOf(i.fix.cells[1]), at = new Map(i.fix.cells[2]); let c = 0; p.rows.forEach((r, j) => { if (j && k >= 0 && at.has(p.lines[j]) && r.length > k) { r[k] = at.get(p.lines[j]); c++; } }); if (c) ch.push(`${i.fix.cells[1]} corretto in ${c} ${c === 1 ? 'riga' : 'righe'}`); }); t = p.rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; }
+        if (cl.length) { const p = parseCSV(t, ','), H = p.rows[0]; cl.forEach(i => { const k = H.indexOf(i.fix.cells[1]), at = new Map(i.fix.cells[2]); let c = 0; p.rows.forEach((r, j) => { if (j && k >= 0 && at.has(p.lines[j]) && r.length > k) { r[k] = at.get(p.lines[j]); c++; } }); if (c) ch.push(`corregge ${i.fix.cells[1]} in ${c} ${c === 1 ? 'riga' : 'righe'}`); }); t = p.rows.map(r => r.map(v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n'; }
         // virgolette inutili: Geo-IT3D le leggerebbe come parte del valore
-        if (all.some(i => i.fix.unquote === n) && t.includes('"')) { const p = parseCSV(t, ','); if (!p.rows.some(r => r.some(v => /[,\n"]/.test(v)))) { t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('tolte le virgolette'); } }
+        if (all.some(i => i.fix.unquote === n) && t.includes('"')) { const p = parseCSV(t, ','); if (!p.rows.some(r => r.some(v => /[,\n"]/.test(v)))) { t = p.rows.map(r => r.join(',')).join('\n') + '\n'; ch.push('toglie le virgolette'); } }
       }
-      if (n.endsWith('.ts') && all.some(i => i.fix.tshdr === n)) { const f = headerFixer(n); t = t.split('\n').map(f.line).filter(l => l !== null).join('\n'); if (f.n()) ch.push(`intestazioni GOCAD sistemate (${f.n()})`); }
-      if (n.endsWith('.ts') && all.some(i => i.fix.tsatom === n)) { const f = atomFixer(); t = t.split('\n').map(f.line).join('\n'); if (f.n()) ch.push(`${f.n()} righe ATOM trasformate in VRTX`); }
+      if (n.endsWith('.ts') && all.some(i => i.fix.tshdr === n)) { const f = headerFixer(n); t = t.split('\n').map(f.line).filter(l => l !== null).join('\n'); if (f.n()) ch.push(`sistema le intestazioni GOCAD (${f.n()})`); }
+      if (n.endsWith('.ts') && all.some(i => i.fix.tsatom === n)) { const f = atomFixer(); t = t.split('\n').map(f.line).join('\n'); if (f.n()) ch.push(`trasforma ${f.n()} righe ATOM in VRTX`); }
       if (n === 'descriptor.json') { const js = all.filter(i => i.fix.json); if (js.length) { try { const j = JSON.parse(t.replace(/^\ufeff/, '')); js.forEach(i => { j[i.fix.json[0]] = i.fix.json[1]; ch.push(`${i.fix.json[0]} = ${JSON.stringify(i.fix.json[1])}`); }); t = JSON.stringify(j, null, 2) + '\n'; } catch (e) { } } }
       if (ch.length) { out[n] = enc.encode(t); log.push(`${n}: ${ch.join(', ')}.`); }
     }
-    if (all.some(i => i.fix.zipRoot)) log.push('File spostati nella radice dello ZIP, dove li cerca Geo-IT3D.');
+    if (all.some(i => i.fix.zipRoot)) log.push('Sposta i file nella radice dello ZIP, dove li cerca Geo-IT3D.');
     return { files: out, log, skipped };
   }
+  // il registro descrive le correzioni al presente, perché si mostra prima di applicarle; una volta applicate si legge al passato
+  const PAST = [[/^Rinomina /, 'Rinominato '], [/^Sposta i file /, 'Spostati i file '], [/\bconverte in UTF-8/, 'convertito in UTF-8'], [/\btoglie il BOM/, 'tolto il BOM'], [/\bmette la fine riga LF/, 'messa la fine riga LF'],
+    [/\bmette le colonne/, 'messe le colonne'], [/\btoglie una colonna/, 'tolta una colonna'], [/\btoglie (\d+ colonne|le virgolette)/, 'tolte $1'], [/\baggiunge la colonna/, 'aggiunta la colonna'], [/\baggiunge le colonne/, 'aggiunte le colonne'],
+    [/\bsistema le intestazioni/, 'sistemate le intestazioni'], [/\btrasforma (\d+ righe ATOM)/, 'trasformate $1'], [/\busa la virgola come/, 'usata la virgola come'], [/\bscrive le unità/, 'scritte le unità'], [/\bscrive i rigetti/, 'scritti i rigetti'], [/\bcorregge (\w+) in (\d)/g, 'corretto $1 in $2']];
+  const past = l => PAST.reduce((s, [a, b]) => s.replace(a, b), l);
 
   function report(R, meta) {
     const L = [], ico = { ok: '✅', warn: '⚠️', err: '❌' };
@@ -992,6 +1036,6 @@
     return o;
   }
 
-  const API = { BIG: 32e6, validate, fix, report, templates, parseTS, parseCSV, decode, base, lev, REQUIRED, MAYBE, OPTIONAL, CSV, CODES, BOOL, IDS, DESCRIPTOR };
+  const API = { BIG: 32e6, validate, fix, past, report, templates, parseTS, parseCSV, decode, base, lev, REQUIRED, MAYBE, OPTIONAL, CSV, CODES, BOOL, IDS, DESCRIPTOR };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.GeoCheck = API;
 })(typeof self !== 'undefined' ? self : this);
