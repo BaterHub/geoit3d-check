@@ -585,7 +585,11 @@
 
     /* 7. codici */
     const s7 = sec('codici', 'Codici dei vocabolari', 'Ogni campo codificato deve usare un codice delle codelist (per i colori, un numero della palette).');
-    const near = (v, dom) => { const L = D.domains[dom] || []; return L.map(c => [c, lev(v, c)]).sort((a, b) => a[1] - b[1]).slice(0, 3).filter(x => x[1] <= Math.max(2, v.length / 2)).map(x => x[0]); };
+    // 'nd' e simili vogliono dire "dato mancante": non vanno mai scambiati per un codice scritto male (nd → IND0)
+    const none = v => /^(n\.?\s?[dacr]\.?|n\/[dac]|nodata|no data|-+|–|—|\?+|\.+)$/i.test(v.trim());
+    // codici del Manuale Cromatico per la stampa del foglio (Quaderno 15, §11.2): tassello di 6 cifre che comincia con il timbro (1–96), o colore primario I–XIV con la percentuale
+    const manual = v => /^\d{6}$/.test(v.trim()) && +v.trim().slice(0, 2) >= 1 && +v.trim().slice(0, 2) <= 96 ? 1 : /^(I{1,3}|IV|VI{0,3}|IX|XI{0,3}|XIV)\s*\d{1,3}\s*%$/i.test(v.trim()) ? 2 : 0;
+    const near = (v, dom) => { if (none(v)) return []; const L = D.domains[dom] || []; return L.map(c => [c, lev(v, c)]).sort((a, b) => a[1] - b[1]).slice(0, 3).filter(x => x[1] <= Math.max(2, v.length / 2)).map(x => x[0]); };
     for (const [n, cols] of Object.entries(CODES)) {
       const t = T[n]; if (!t) continue; let e = 0;
       for (const c of cols) {
@@ -594,14 +598,20 @@
         const isColor = c.startsWith('color_');
         const valid = new Set(dom.map(x => isColor ? String(parseInt(x, 10)) : x.trim().toLowerCase()));
         const vals = t.rows.filter(o => !isNA(o[c]));
-        if (isColor) { const nn = vals.filter(o => !intLike(o[c])); if (nn.length) { e++; add(s7, 'err', n, ...column(c, 'un colore non è un numero intero', 'colori non sono numeri interi', nn, { how: 'Il colore si indica con il numero della palette delle linee guida, per esempio 100, non con il nome, il codice esadecimale o i valori RGB. I numeri sono in «Cerca un codice».' })); continue; } }
-        const b = vals.filter(o => !valid.has(isColor ? String(Number(o[c])) : o[c].trim().toLowerCase()));
+        const b = vals.filter(o => !valid.has(isColor ? (intLike(o[c]) ? String(Number(o[c])) : '') : o[c].trim().toLowerCase()));
+        if (isColor && b.length) {
+          e++; const u = [...new Set(b.map(o => o[c]))], mc = u.filter(manual), noInt = b.every(o => !intLike(o[c]));
+          const pal = c === 'color_fault' ? "Nei modelli 3D il colore di una faglia è il numero della Tabella 5 delle linee guida, scelto in base al tipo di faglia, per esempio 100 per una faglia normale." : "Nei modelli 3D il colore è il numero della Tabella 2 delle linee guida, scelto in base all'età; fanno eccezione le rocce plutoniche e vulcaniche (79–82) e quelle metamorfiche (84, 86, 87, 90).";
+          const why = mc.length ? `${mc.slice(0, 2).map(v => `'${v}'`).join(' e ')}${mc.length > 1 ? ' sembrano codici' : ' sembra un codice'} del Manuale Cromatico, che serve per stampare il foglio geologico (Quaderno 15, §11.2), non per i modelli 3D. ` : 'Non si possono usare il nome del colore, il codice esadecimale o i valori RGB. ';
+          add(s7, 'err', n, ...column(c, noInt ? 'un colore non è un numero intero' : 'un colore non esiste nella palette', noInt ? 'colori non sono numeri interi' : 'colori non esistono nella palette', b, { badcol: true, how: `${why}${pal} I numeri sono in «Cerca un codice».`, codes: c, bad: u }));
+          continue;
+        }
         if (b.length) {
           e++; const u = [...new Set(b.map(o => o[c]))];
-          const sug = isColor ? '' : u.slice(0, 3).map(v => { const s = near(v.trim(), c); return s.length ? `'${v}' → forse ${s.map(x => x + (D.labels[x] ? ' (' + D.labels[x][0] + ')' : '')).join(' o ')}` : ''; }).filter(Boolean).join('; ');
-          const m = {}; if (!isColor) u.forEach(v => { const s1 = near(v.trim(), c); if (s1.length && lev(v.trim(), s1[0]) <= 2 && (s1.length === 1 || lev(v.trim(), s1[1]) > lev(v.trim(), s1[0]))) m[v] = s1[0]; });
-          const [msg, ext] = column(c, isColor ? 'un numero di colore non esiste nella palette' : 'un codice non esiste nella codelist', isColor ? 'righe hanno un numero di colore che non esiste nella palette' : 'righe hanno un codice che non esiste nella codelist', b);
-          add(s7, 'err', n, msg + (sug ? `${ext.more ? '' : ' '}${ext.more ? '' : `Suggerimento: ${sug}.`}` : ''), { more: ext.more && sug ? ext.more.concat(`suggerimento: ${sug}`) : ext.more, ids: ext.ids, how: `Scegli il codice giusto dalla lista qui nella pagina, oppure cercalo in «Cerca un codice» e scrivilo nella colonna '${c}'. Va scritto il codice, non la descrizione.`, codes: c, bad: u, fix: u.every(v => m[v]) ? { replace: [n, c, m], guess: true } : null });
+          const sug = u.slice(0, 3).map(v => { const s = near(v.trim(), c); return s.length ? `'${v}' → forse ${s.map(x => x + (D.labels[x] ? ' (' + D.labels[x][0] + ')' : '')).join(' o ')}` : ''; }).filter(Boolean).join('; ');
+          const m = {}; u.forEach(v => { const s1 = near(v.trim(), c); if (s1.length && lev(v.trim(), s1[0]) <= Math.min(2, Math.floor(v.trim().length / 3)) && (s1.length === 1 || lev(v.trim(), s1[1]) > lev(v.trim(), s1[0]))) m[v] = s1[0]; });
+          const [msg, ext] = column(c, 'un codice non esiste nella codelist', 'righe hanno un codice che non esiste nella codelist', b), nd = u.filter(none), may = /_method$/.test(c);
+          add(s7, 'err', n, msg + (sug ? `${ext.more ? '' : ' '}${ext.more ? '' : `Suggerimento: ${sug}.`}` : ''), { more: ext.more && sug ? ext.more.concat(`suggerimento: ${sug}`) : ext.more, ids: ext.ids, how: (nd.length ? `${nd.map(v => `'${v}'`).join(', ')} qui non è ammesso: ${may ? 'se il dato non si conosce lascia la cella vuota.' : /^age_/.test(c) ? "l'età va sempre indicata; se non si conosce quella precisa, usa il codice di un'epoca o di un periodo." : 'serve un codice.'} ` : '') + `Scegli il codice giusto dalla lista qui nella pagina, oppure cercalo in «Cerca un codice» e scrivilo nella colonna '${c}'. Va scritto il codice, non la descrizione.`, codes: c, bad: u, fix: u.every(v => m[v]) ? { replace: [n, c, m], guess: true } : null });
         }
       }
       if (!e) add(s7, 'ok', n, 'Tutti i codici sono nelle codelist');

@@ -280,6 +280,8 @@ function planHTML(F, manualItems, warnLeft, nBlock, dl) {
   // nomi dei .ts e id dei CSV senza niente in comune: gli attributi non si collegano a nessuna geometria
   const noLink = state.R.sections.flatMap(s => s.items).filter(i => i.nolink);
   if (noLink.length) out.push(`<section style="--c:var(--warn)"><h4>Geometrie e attributi non corrispondono</h4><ul>${noLink.map(i => `<li><b>${esc(i.file)}</b>: ${esc(i.msg)}</li>`).join('')}</ul><p style="margin-top:10px">Le righe nei CSV ci sono, ma senza lo stesso nome non si sa a quale geometria appartengono. Per questo il loro colore non si conosce e nell'anteprima 3D sono in fucsia.</p><p><b>Cosa fare:</b> nei file .ts scrivi dopo <code>name:</code> l'id della riga corrispondente del CSV.</p></section>`);
+  const badCol = state.R.sections.flatMap(s => s.items).filter(i => i.badcol);
+  if (badCol.length) out.push(`<section style="--c:var(--warn)"><h4>I colori non sono quelli dei modelli 3D</h4><ul>${badCol.map(i => `<li><b>${esc(i.file)}</b>: ${esc(i.msg.replace(/:$/, '.'))} ${esc(i.how)}</li>`).join('')}</ul><p style="margin-top:10px">Finché il colore non è valido, nell'anteprima 3D queste geometrie sono in fucsia.</p></section>`);
   if (F.log.length) out.push(`<section style="--c:var(--accent)"><h4>${state.applied.length ? 'Ci sono altre correzioni automatiche' : 'Si corregge in automatico'}</h4><p>${state.applied.length ? 'Sono emerse dopo le ultime modifiche e non sono ancora applicate. ' : ''}Correzioni sicure, che non cambiano il significato dei dati: formato dei file, intestazioni dei CSV, codici scritti in modo diverso dalla codelist, unità di misura, intestazioni GOCAD.${state.applied.length ? '' : ' Se dopo queste ne emergono altre, vengono applicate anche quelle.'}</p>${list(F.log.map(l => `<li>${esc(l)}</li>`))}<button class="btn main" type="button" id="applyFix" data-tip="Corregge la copia caricata qui e ripete la verifica. I tuoi file originali non cambiano.">${state.applied.length ? 'Applica anche queste e ricontrolla' : 'Applica le correzioni e ricontrolla'}</button></section>`);
   if (ap.length) out.push(`<section style="--c:var(--ok)"><h4><b>${ap.length}</b>Già corretto in automatico</h4>${state.steps > 1 ? `<p>Sistemati i primi problemi ne sono emersi altri: li ho corretti tutti, in ${state.steps} passaggi.</p>` : ''}<details><summary>Mostra le correzioni</summary>${list(ap.map(l => `<li>${esc(l)}</li>`), 99)}</details></section>`);
   out.push(`<section style="--c:var(${dl.on ? '--ok' : '--line'})"><h4>${ready ? (nBlock ? 'Quasi pronto' : 'Pronto per la consegna') : 'Scarica lo ZIP corretto'}</h4><p>${ready ? `Nessun errore da correggere. ${warnLeft ? `${warnLeft === 1 ? 'Resta 1 avviso: non impedisce' : `Restano ${warnLeft} avvisi: non impediscono`} la consegna, ma ${warnLeft === 1 ? 'leggilo' : 'leggili'}. <button class="lnk" type="button" data-goto="warn">Vedi gli avvisi</button>` : ''} Lo ZIP ha i file nella radice, come li vuole Geo-IT3D.`
@@ -770,7 +772,7 @@ function build3d() {
   const colors = s => {
     const map = CMAP[s.file], t = map[0] && R.tables[map[0]], row = t && t.rows.find(r => r.id === s.name), code = row && row[map[1]];
     // why: perché il colore non si conosce
-    const col = hexOf(code) || map[2], C = D.carg, why = !map[0] || hexOf(code) ? '' : row ? 'colore non valido' : 'senza riga nel CSV';
+    const col = hexOf(code) || map[2], C = D.carg, why = !map[0] || hexOf(code) ? '' : row ? (code ? `il colore ${code} non esiste` : 'senza colore') : 'senza riga nel CSV';
     let exp = col;
     if (wrong.has(s.name) && C && row) {
       if (s.file === 'faults.ts') exp = hexOf(C.fault[String(row.type_fault || '').trim().toUpperCase()]) || col;
@@ -810,10 +812,10 @@ function build3d() {
     return `<div class="lg"><div class="lg-h"><button type="button" class="lg-x" aria-expanded="false" aria-controls="${id}" aria-label="Espandi ${NAMES[f]}">${CHEV}</button><label><input type="checkbox" data-g="${f}"><span class="sw" style="background:${sw}"></span>${NAMES[f]} <span class="mute">(${ms.length})</span></label></div>
       <ul class="lg-l" id="${id}" hidden>${ms.map(m => { const u = m.userData; return `<li data-k="${u.k}"><input type="checkbox" data-k="${u.k}" aria-label="Mostra ${esc(u.s.name)}"><span class="sw" style="background:${u.col}"></span><button type="button" class="lg-n" data-sel="${u.k}" title="Seleziona ${esc(u.s.name)}"><span>${esc(u.s.name)}</span>${u.label || u.why ? `<small>${esc([u.label, u.why].filter(Boolean).join(' · '))}</small>` : ''}</button></li>`; }).join('')}</ul></div>`;
   }).join('');
-  const nBad = meshes.filter(m => m.userData.bad).length;
-  const noRow = meshes.filter(m => m.userData.why === 'senza riga nel CSV').length, noCol = meshes.filter(m => m.userData.why === 'colore non valido').length, nAttr = meshes.filter(m => !m.userData.dem).length, note = [];
+  const nBad = meshes.filter(m => m.userData.bad && !m.userData.why).length;
+  const noRow = meshes.filter(m => m.userData.why === 'senza riga nel CSV').length, noCol = meshes.filter(m => m.userData.why).length - noRow, nAttr = meshes.filter(m => !m.userData.dem).length, note = [];
   if (noRow) note.push(`${noRow} ${noRow === 1 ? 'geometria è in fucsia perché ha un problema: il suo nome nel .ts non corrisponde a nessun ID del CSV, quindi il suo colore non si conosce' : 'geometrie sono in fucsia perché hanno un problema: i loro nomi nei .ts non corrispondono a nessun ID dei CSV, quindi i loro colori non si conoscono'}.`);
-  if (noCol) note.push(`${noCol} ${noCol === 1 ? 'geometria è in fucsia perché il suo codice colore non esiste' : 'geometrie sono in fucsia perché i loro codici colore non esistono'}.`);
+  if (noCol) note.push(`${noCol} ${noCol === 1 ? 'geometria è in fucsia perché ha un problema: il suo colore nel CSV manca o non esiste nella palette delle linee guida' : 'geometrie sono in fucsia perché hanno un problema: i loro colori nel CSV mancano o non esistono nella palette delle linee guida'}.`);
   if (nBad) note.push(`${nBad} ${nBad === 1 ? 'geometria ha' : 'geometrie hanno'} un colore diverso da quello delle linee guida.`);
   else if (nAttr > noRow + noCol) note.push(note.length ? 'Gli altri colori sono coerenti con le linee guida.' : 'Tutti i colori sono coerenti con le linee guida.');
   $('#cmodeNote').textContent = note.join(' ');
