@@ -746,7 +746,8 @@ function build3d() {
     const controls = new THREE.OrbitControls(camera, renderer.domElement); controls.enableDamping = false; controls.screenSpacePanning = true;
     controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
-    const draw = () => renderer.render(scene, camera); controls.addEventListener('change', draw);
+    // il piano vicino segue lo zoom: più è lontano, più è precisa la profondità fra superfici quasi coincidenti
+    const draw = () => { const n = Math.max(0.02, camera.position.distanceTo(controls.target) * 0.01); if (Math.abs(n - camera.near) > n * 0.01) { camera.near = n; camera.updateProjectionMatrix(); } renderer.render(scene, camera); }; controls.addEventListener('change', draw);
     const size = () => { const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); draw(); };
     const ro = new ResizeObserver(size); ro.observe(stage);
     const cv = renderer.domElement; let down = null;
@@ -768,7 +769,6 @@ function build3d() {
   // geometria senza riga nel CSV: fucsia, come le incoerenze. Colore mancante o inesistente: tratteggio grigio, cioè "nessun colore"
   const CMAP = { 'faults.ts': ['main_fault_attributes.csv', 'color_fault', BAD], 'horizons.ts': ['main_horizon_attributes.csv', 'color_surface', BAD], 'units.ts': ['main_unit_attributes.csv', 'color_unit', BAD], 'dem.ts': [null, null, '#c6d99e'] };
   const wrong = new Set(R.sections.flatMap(x => x.items).filter(i => i.kind === 'color').flatMap(i => i.ids || []));
-  const hexOf = n => n != null && D.colors[String(parseInt(n, 10))];
   const colors = s => {
     const map = CMAP[s.file], t = map[0] && R.tables[map[0]], row = t && t.rows.find(r => r.id === s.name), code = row && row[map[1]];
     // why: perché il colore non si conosce
@@ -797,7 +797,7 @@ function build3d() {
     const dem = s.file === 'dem.ts', cs = colors(s), col = cs.col;
     // Phong: luce calcolata per pixel (Lambert la calcola per vertice e i triangoli grandi sembrano a scaglie);
     // polygonOffset tiene la superficie un filo dietro al reticolo dei triangoli
-    const m = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: col, specular: 0x181818, shininess: 16, side: THREE.DoubleSide, transparent: dem, opacity: dem ? 0.55 : 1, depthWrite: !dem, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+    const m = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: col, specular: 0x181818, shininess: 16, side: THREE.DoubleSide, transparent: dem, opacity: dem ? 0.55 : 1, depthWrite: !dem, polygonOffset: true, polygonOffsetFactor: s.file === 'dem.ts' || s.file === 'horizons.ts' ? 2 : 1, polygonOffsetUnits: BACK[s.file] || 1 }));
     m.userData = { s, few, col, exp: cs.exp, bad: cs.bad, why: cs.why, nocol: cs.nocol, noexp: cs.noexp, rock: cs.rock, hatch: { value: 0 }, tone: cs.tone, dem, label: label(s), k: meshes.length };
     if (cs.nocol || cs.noexp) m.material.onBeforeCompile = sh => { sh.uniforms.uHatch = m.userData.hatch; sh.fragmentShader = 'uniform float uHatch;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif (uHatch > 0.5 && mod(gl_FragCoord.x + gl_FragCoord.y, 14.0) < 6.0) diffuseColor.rgb *= 0.3;'); };
     m.visible = true; // all'apertura tutto acceso: DEM, faglie, superfici e unità
@@ -833,17 +833,22 @@ function build3d() {
   syncLegend(); showInfo(null); paint();
   requestAnimationFrame(V3.size);
 }
+// a parità di quota (il tetto di un'unità coincide con la sua superficie e con la topografia) si vede una geometria sola, senza macchie:
+// prima le faglie, poi unità, superfici e DEM. I valori spostano indietro la profondità di pochi millesimi della distanza
+const BACK = { 'faults.ts': 1, 'units.ts': 20, 'horizons.ts': 90, 'dem.ts': 800 };
 const BAD = '#ff2bd6'; // fucsia: c'è un problema
 const NOCOL = '#d5dade', HATCH = 'repeating-linear-gradient(135deg,#d5dade 0 3px,#3f4448 3px 6px)'; // tratteggio: il colore scritto nel CSV non esiste
+// colore di un codice della palette: solo numeri interi, come nella verifica («15%» non è 15)
+const hexOf = n => n != null && /^\s*\d+(\.0+)?\s*$/.test(n) ? D.colors[String(parseInt(n, 10))] : undefined;
 // colori dell'anteprima: del pacchetto, attesi dalle linee guida, o solo le incoerenze; trasparenza da color_tone a richiesta
 function paint() {
   if (!V3 || !V3.meshes) return;
   $('#cmodeNote').textContent = V3.note[V3.cmode]; const by = {};
   V3.meshes.forEach(m => {
     const u = m.userData, mt = m.material;
-    const c = V3.cmode === 'exp' ? u.exp : V3.cmode === 'diff' ? (u.dem ? '#c6d99e' : u.bad || u.why ? BAD : '#7d8790') : u.col;
+    const c = V3.cmode === 'exp' ? u.exp : V3.cmode === 'diff' ? (u.bad || u.why ? BAD : '#7d8790') : u.col;
     const ht = V3.cmode === 'pkg' ? u.nocol : V3.cmode === 'exp' && u.noexp; u.hatch.value = ht ? 1 : 0;
-    mt.color.set(c);
+    u.now = c; u.ht = ht; mt.color.set(c);
     const op = u.dem ? 0.55 : V3.tone ? Math.max(0.12, u.tone / 100) : 1;
     mt.opacity = op; mt.transparent = op < 1; mt.depthWrite = op >= 1; mt.needsUpdate = true;
     const li = $(`#layers li[data-k="${u.k}"] .sw`); if (li) li.style.background = ht ? HATCH : c;
@@ -854,8 +859,11 @@ function paint() {
     const box = $(`#layers input[data-g="${f}"]`), sw = box && box.parentNode.querySelector('.sw'), a = [...s].slice(0, 4).map(c => c === HATCH && s.size > 1 ? NOCOL : c); if (!sw) continue;
     sw.style.background = a.length > 1 ? `linear-gradient(135deg,${a.map((c, i) => `${c} ${i / a.length * 100}% ${(i + 1) / a.length * 100}%`).join(',')})` : a[0];
   }
+  if (V3.sel) swInfo(V3.sel.userData);
   V3.draw();
 }
+// il campione nella scheda ha lo stesso colore che la geometria ha nella vista
+function swInfo(u) { $('#info').style.setProperty('--c', u.now); $('#infoSw').style.background = u.ht ? HATCH : u.now; }
 // inquadra una geometria mantenendo la direzione della vista
 function focusOn(m) {
   if (!V3 || !m) return;
@@ -881,15 +889,15 @@ function showInfo(m) {
   const row = t && state.R.tables[t] && state.R.tables[t].rows.find(x => x.id === s.name);
   const val = (k, v) => {
     if (v === undefined || v === '') return '<span class="mute">–</span>';
-    const hex = /^color_(fault|surface|unit)$/.test(k) && D.colors[String(parseInt(v, 10))];
+    const hex = /^color_(fault|surface|unit)$/.test(k) && hexOf(v);
     if (hex) return `<span class="sw" style="background:${esc(hex)};margin-right:6px;vertical-align:-2px"></span>${esc(v)} <small>${esc(hex)}</small>`;
     const L = D.labels[v], it = glossTerm(v); return L && L[0] ? `${esc(v)}<small>${it ? glossLink(it) + ' · ' : ''}${esc(L[0])}</small>` : esc(v);
   };
-  box.style.setProperty('--c', u.col); $('#infoSw').style.background = u.nocol ? HATCH : u.col;
+  swInfo(u);
   $('#infoT').innerHTML = `<b>${esc(s.name)}</b><span>${u.label ? esc(u.label) + ' · ' : ''}${esc(s.file)}, ${(s.idx.length / 3).toLocaleString('it-IT')} triangoli${u.few ? ' (qui sfoltiti per la vista 3D; le verifiche usano quelli completi)' : ''}</span>`;
   // problemi di questo oggetto, presi dalla verifica
   const probs = state.R.sections.flatMap(x => x.items).filter(i => i.level !== 'ok' && ((i.ids || []).includes(s.name) || (i.msg.match(OBJ_RE) || []).includes(s.name)));
-  const pb = probs.length ? `<div class="iprob"><b>${probs.length} ${probs.length === 1 ? 'problema' : 'problemi'}</b><ul>${probs.slice(0, 4).map(i => `<li class="${i.level}">${esc(i.msg.length > 160 ? i.msg.slice(0, 157) + '…' : i.msg)}</li>`).join('')}</ul>${u.bad && u.exp !== u.col ? `<p>Colore atteso: <span class="sw" style="background:${esc(u.exp)};vertical-align:-2px"></span> ${esc(u.exp)}</p>` : ''}</div>` : '';
+  const pb = probs.length ? `<div class="iprob"><b>${probs.length} ${probs.length === 1 ? 'problema' : 'problemi'}</b><ul>${probs.slice(0, 4).map(i => `<li class="${i.level}">${esc(i.msg.length > 160 ? i.msg.slice(0, 157) + '…' : i.msg)}</li>`).join('')}</ul>${(u.bad || u.nocol) && !u.noexp && !u.rock && u.exp !== u.col ? `<p>Colore atteso: <span class="sw" style="background:${esc(u.exp)};vertical-align:-2px"></span> ${esc(u.exp)}</p>` : ''}</div>` : '';
   $('#pick').innerHTML = pb + (row ? `<table>${Object.entries(row).filter(([k]) => k !== '_line' && k !== 'id').map(([k, v]) => `<tr><td>${esc(k)}</td><td>${val(k, v)}</td></tr>`).join('')}</table>` : `<p class="mute" style="margin:6px 0">${t ? 'Nessuna riga con questo ID in ' + esc(t) + '.' : 'La topografia non ha attributi.'}</p>`);
   box.hidden = false; $('#pick').scrollTop = 0;
 }
@@ -910,8 +918,10 @@ function select(m) {
 function hitAt(e) {
   const r = V3.renderer.domElement.getBoundingClientRect(), p = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   V3.ray.setFromCamera(p, V3.camera);
-  const hit = V3.ray.intersectObjects(V3.meshes.filter(o => o.visible), false)[0];
-  return hit ? hit.object : null;
+  // stesso ordine della vista: lo scarto di BACK, con il piano vicino all'1% della distanza e 24 bit di profondità, vale BACK / 168000 della distanza
+  let best = null, min = Infinity;
+  for (const h of V3.ray.intersectObjects(V3.meshes.filter(o => o.visible), false)) { const d = h.distance * (1 + (BACK[h.object.userData.s.file] || 1) / 168000); if (d < min) { min = d; best = h.object; } }
+  return best;
 }
 function pickAt(e) { const m = hitAt(e); select(m && m === V3.sel ? null : m); }
 // passaggio del mouse: evidenzia la geometria e mostra il nome
