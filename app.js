@@ -773,13 +773,16 @@ function build3d() {
     const map = CMAP[s.file], t = map[0] && R.tables[map[0]], row = t && t.rows.find(r => r.id === s.name), code = row && row[map[1]];
     // why: perché il colore non si conosce
     const nocol = !!map[0] && !!row && !hexOf(code), col = nocol ? NOCOL : hexOf(code) || map[2], C = D.carg, why = !map[0] || hexOf(code) ? '' : row ? (code ? `il colore ${code} non esiste` : 'senza colore') : 'senza riga nel CSV';
-    let exp = col;
-    if (wrong.has(s.name) && C && row) {
+    // exp: colore atteso; noexp: non si può ricavare; rock: per quel tipo di roccia sono ammessi più colori, se ne mostra uno
+    let exp = col, rock = 0;
+    if ((wrong.has(s.name) || nocol) && C && row) {
       if (s.file === 'faults.ts') exp = hexOf(C.fault[String(row.type_fault || '').trim().toUpperCase()]) || col;
-      else { const a = [row.age_max_surface, row.age_up, row.age_min_surface, row.age_low].map(v => v && C.ages[String(v).trim().toUpperCase()]).find(z => z && z.c); exp = a ? hexOf(a.c) || col : col; }
+      else { const a = [row.age_max_surface, row.age_up, row.age_min_surface, row.age_low].map(v => v && C.ages[String(v).trim().toUpperCase()]).find(z => z && z.c); exp = a ? hexOf(a.c) || col : col;
+        if (!a && nocol) { const l = String(row.type_lithology_main || '').trim().toUpperCase(), g = C.metamorphicLith.test(l) ? C.metamorphic : C.igneousLith.test(l) ? C.igneous : null; if (g) { rock = g[0]; exp = hexOf(rock) || col; } } }
     }
     const tn = row && /^\d+$/.test(String(row.color_tone || '').trim()) ? Number(row.color_tone) : 100;
-    return { col, exp, why, nocol, bad: wrong.has(s.name), tone: Math.min(100, tn) };
+    const noexp = nocol ? exp === NOCOL : wrong.has(s.name) && exp === col; if (noexp) exp = NOCOL;
+    return { col, exp, rock, noexp, why, nocol, bad: wrong.has(s.name), tone: Math.min(100, tn) };
   };
   const TAB = { 'faults.ts': ['main_fault_attributes.csv', 'name_fault'], 'horizons.ts': ['main_horizon_attributes.csv', 'name_surface'], 'units.ts': ['main_unit_attributes.csv', 'name_unit'] };
   const label = s => { const m = TAB[s.file], t = m && R.tables[m[0]], row = t && t.rows.find(r => r.id === s.name); return (row && row[m[1]]) || ''; };
@@ -795,8 +798,8 @@ function build3d() {
     // Phong: luce calcolata per pixel (Lambert la calcola per vertice e i triangoli grandi sembrano a scaglie);
     // polygonOffset tiene la superficie un filo dietro al reticolo dei triangoli
     const m = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: col, specular: 0x181818, shininess: 16, side: THREE.DoubleSide, transparent: dem, opacity: dem ? 0.55 : 1, depthWrite: !dem, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-    m.userData = { s, few, col, exp: cs.exp, bad: cs.bad, why: cs.why, nocol: cs.nocol, tone: cs.tone, dem, label: label(s), k: meshes.length };
-    if (cs.nocol) m.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif (mod(gl_FragCoord.x + gl_FragCoord.y, 14.0) < 6.0) diffuseColor.rgb *= 0.3;'); };
+    m.userData = { s, few, col, exp: cs.exp, bad: cs.bad, why: cs.why, nocol: cs.nocol, noexp: cs.noexp, rock: cs.rock, hatch: { value: 0 }, tone: cs.tone, dem, label: label(s), k: meshes.length };
+    if (cs.nocol || cs.noexp) m.material.onBeforeCompile = sh => { sh.uniforms.uHatch = m.userData.hatch; sh.fragmentShader = 'uniform float uHatch;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif (uHatch > 0.5 && mod(gl_FragCoord.x + gl_FragCoord.y, 14.0) < 6.0) diffuseColor.rgb *= 0.3;'); };
     m.visible = true; // all'apertura tutto acceso: DEM, faglie, superfici e unità
     meshes.push(m); (groups[s.file] || (groups[s.file] = new THREE.Group())).add(m);
   }
@@ -809,7 +812,7 @@ function build3d() {
   const CHEV = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   $('#layers').innerHTML = `<p class="lg-t">Legenda <span class="mute">· apri un gruppo per accendere o spegnere le singole geometrie</span></p>` + Object.keys(NAMES).filter(f => groups[f]).map(f => {
     const ms = groups[f].children, id = 'lg-' + f.replace('.ts', ''), cols = [...new Set(ms.map(m => m.userData.col))].slice(0, 4);
-    const sw = ms.every(m => m.userData.nocol) ? HATCH : cols.length > 1 ? `linear-gradient(135deg,${cols.map((c, i) => `${c} ${i / cols.length * 100}% ${(i + 1) / cols.length * 100}%`).join(',')})` : cols[0];
+    const sw = cols[0]; // il campione di colore lo aggiorna paint()
     return `<div class="lg"><div class="lg-h"><button type="button" class="lg-x" aria-expanded="false" aria-controls="${id}" aria-label="Espandi ${NAMES[f]}">${CHEV}</button><label><input type="checkbox" data-g="${f}"><span class="sw" style="background:${sw}"></span>${NAMES[f]} <span class="mute">(${ms.length})</span></label></div>
       <ul class="lg-l" id="${id}" hidden>${ms.map(m => { const u = m.userData; return `<li data-k="${u.k}"><input type="checkbox" data-k="${u.k}" aria-label="Mostra ${esc(u.s.name)}"><span class="sw" style="background:${u.nocol ? HATCH : u.col}"></span><button type="button" class="lg-n" data-sel="${u.k}" title="Seleziona ${esc(u.s.name)}"><span>${esc(u.s.name)}</span>${u.label || u.why ? `<small>${esc([u.label, u.why].filter(Boolean).join(' · '))}</small>` : ''}</button></li>`; }).join('')}</ul></div>`;
   }).join('');
@@ -819,7 +822,14 @@ function build3d() {
   if (noCol) note.push(`${noCol} ${noCol === 1 ? 'geometria è tratteggiata in grigio: il suo colore nel CSV manca o non esiste nella palette delle linee guida, quindi non si può mostrare' : 'geometrie sono tratteggiate in grigio: i loro colori nel CSV mancano o non esistono nella palette delle linee guida, quindi non si possono mostrare'}.`);
   if (nBad) note.push(`${nBad} ${nBad === 1 ? 'geometria ha' : 'geometrie hanno'} un colore diverso da quello delle linee guida.`);
   else if (nAttr > noRow + noCol) note.push(note.length ? 'Gli altri colori sono coerenti con le linee guida.' : 'Tutti i colori sono coerenti con le linee guida.');
-  $('#cmodeNote').textContent = note.join(' ');
+  // la nota cambia con la scelta del menu «Colori»
+  const nOf = f => meshes.filter(m => f(m.userData)).length, pl = (n, a, b) => `${n} ${n === 1 ? a : b}`, nRock = nOf(u => u.rock), nNo = nOf(u => u.noexp), nFx = nOf(u => u.bad || u.why);
+  const rocks = [...new Set(meshes.map(m => m.userData.rock).filter(Boolean))];
+  V3.note = { pkg: note.join(' '),
+    exp: [nRock && `Per ${pl(nRock, 'geometria', 'geometrie')} senza un'età valida il colore dipende dal tipo di roccia e se ne può scegliere uno fra più: ${rocks.map(r => (D.carg.metamorphic.includes(r) ? `${D.carg.metamorphic.join(', ')} per le metamorfiche` : `${D.carg.igneous.join(', ')} per le plutoniche e vulcaniche`) + ` (qui è mostrato ${r})`).join('; ')}.`,
+      nNo && `${pl(nNo, 'geometria è tratteggiata', 'geometrie sono tratteggiate')} in grigio: senza un'età valida il colore atteso non si può ricavare.`,
+      noRow && `${pl(noRow, 'geometria è', 'geometrie sono')} in fucsia: senza la riga nel CSV il colore atteso non si può ricavare.`].filter(Boolean).join(' ') || 'Ogni geometria ha il colore previsto dalle linee guida.',
+    diff: nFx ? `${pl(nFx, 'geometria è', 'geometrie sono')} in fucsia: il colore manca, non esiste o non è quello delle linee guida, oppure il nome nel .ts non ha una riga nel CSV. Le altre sono in grigio.` : 'Nessuna incoerenza nei colori.' };
   syncLegend(); showInfo(null); paint();
   requestAnimationFrame(V3.size);
 }
@@ -828,14 +838,22 @@ const NOCOL = '#d5dade', HATCH = 'repeating-linear-gradient(135deg,#d5dade 0 3px
 // colori dell'anteprima: del pacchetto, attesi dalle linee guida, o solo le incoerenze; trasparenza da color_tone a richiesta
 function paint() {
   if (!V3 || !V3.meshes) return;
+  $('#cmodeNote').textContent = V3.note[V3.cmode]; const by = {};
   V3.meshes.forEach(m => {
     const u = m.userData, mt = m.material;
-    const c = u.nocol ? NOCOL : V3.cmode === 'exp' ? u.exp : V3.cmode === 'diff' ? (u.dem ? '#c6d99e' : u.bad || u.why ? BAD : '#7d8790') : u.col;
+    const c = V3.cmode === 'exp' ? u.exp : V3.cmode === 'diff' ? (u.dem ? '#c6d99e' : u.bad || u.why ? BAD : '#7d8790') : u.col;
+    const ht = V3.cmode === 'pkg' ? u.nocol : V3.cmode === 'exp' && u.noexp; u.hatch.value = ht ? 1 : 0;
     mt.color.set(c);
     const op = u.dem ? 0.55 : V3.tone ? Math.max(0.12, u.tone / 100) : 1;
     mt.opacity = op; mt.transparent = op < 1; mt.depthWrite = op >= 1; mt.needsUpdate = true;
-    const li = $(`#layers li[data-k="${u.k}"] .sw`); if (li) li.style.background = u.nocol ? HATCH : c;
+    const li = $(`#layers li[data-k="${u.k}"] .sw`); if (li) li.style.background = ht ? HATCH : c;
+    (by[u.s.file] || (by[u.s.file] = new Set())).add(ht ? HATCH : c);
   });
+  // campione del gruppo: i primi colori delle sue geometrie
+  for (const [f, s] of Object.entries(by)) {
+    const box = $(`#layers input[data-g="${f}"]`), sw = box && box.parentNode.querySelector('.sw'), a = [...s].slice(0, 4).map(c => c === HATCH && s.size > 1 ? NOCOL : c); if (!sw) continue;
+    sw.style.background = a.length > 1 ? `linear-gradient(135deg,${a.map((c, i) => `${c} ${i / a.length * 100}% ${(i + 1) / a.length * 100}%`).join(',')})` : a[0];
+  }
   V3.draw();
 }
 // inquadra una geometria mantenendo la direzione della vista
